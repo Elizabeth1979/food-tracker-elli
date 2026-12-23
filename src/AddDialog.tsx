@@ -2,7 +2,8 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import type { Ctx } from './App';
 import { GRAMS, MEALS, isDish, loadMoh, isWater, mealNow, placeOf, head, addDays, addEntries, addUnit, json, MAX_PHOTOS, amountLabel, client, fmtDate, itemFor, loadEntries, mealItems, parseLine, matchMeal, pickItem, readLabel, readMeal, savePhoto, scale, searchFoods, sum, today, unitsOf, type Entry, type Food, type Item, type MealKey, type MealPhoto, type Nut, type Parsed, type Question, type SavedMeal, type Seen, type Unit } from './lib';
 import { norm, repeatOf, unitGuesser } from './search';
-import { goalsLeft, whatFits, type Goals } from './goals';
+import { goalsLeft, hadToday, highProtein, proteinShort, whatFits, type Goals } from './goals';
+import { ideasOf } from './ideas';
 import { AiTag, FileButton, FoodHit, MINE_HINT, useFoodSearch, Modal, PhotoPick, confirmIt, Reading, UNIT_HINT, UnitInputs, Why, unitOf, usePhotoUrl, type UnitDraft } from './ui';
 import { FoodForm, labelFood, saveFood } from './Foods';
 import { ReviewList } from './Review';
@@ -100,22 +101,24 @@ export const unitSaver = (ctx: Ctx, f: Food, then?: (f: Food) => void) => async 
 
 // What you usually have: saved meals and single foods, with the last amount of each, from the past month.
 // `added` (this visit's additions) count as the latest, so a row added at another amount shows that amount.
-// Shared by the ＋ window and the day's quick-add row.
-function useUsual(ctx: Ctx, date: string, added: Entry[] = []) {
-  const [month, setMonth] = useState<Entry[] | null>(null);
-  useEffect(() => { loadEntries(addDays(date, -30), date).then(setMonth); }, [date]);
+// Shared by the ＋ window and the day's quick-add row. `days` looks further back for last amounts (what fits in what's
+// left); how usual a thing is always goes by the past month. `all` is the usual list without its cap.
+function useUsual(ctx: Ctx, date: string, added: Entry[] = [], days = MONTH) {
+  const [past, setPast] = useState<Entry[] | null>(null);
+  useEffect(() => { loadEntries(addDays(date, -days), date).then(setPast); }, [date]);
+  const month = useMemo(() => past && past.filter((e) => e.date >= addDays(date, -MONTH)), [past, date]);
   const last = useMemo(() => {
     const m: Record<string, Entry> = {};
-    for (const e of [...month ?? []].sort((a, b) => a.date.localeCompare(b.date)).concat(added)) if (e.foodId) m[e.foodId] = e;
+    for (const e of [...past ?? []].sort((a, b) => a.date.localeCompare(b.date)).concat(added)) if (e.foodId) m[e.foodId] = e;
     return m;
-  }, [month, added.map((e) => e.id).join()]);
+  }, [past, added.map((e) => e.id).join()]);
   // Order fixed when the dialog opens: adding moves a food up in "recent", and rows mustn't jump under your finger.
   const [order] = useState(ctx.recent);
   // Saved meals and single foods in one list, by how often you've had them this past month, at any meal, then by
   // the most recent. A saved meal counts each meal that had all of its foods, and those foods don't count again on
   // their own (the morning coffee with ghee is one thing, not three). Water is left out: it has its own line.
   // The same list whatever the meal: the owner wants it to stay put, with what she logs most at the top.
-  const usual = useMemo(() => {
+  const { usual, all } = useMemo(() => {
     const n: Record<string, number> = {};
     const had: Record<string, Set<string>> = {}; // the foods of each meal eaten: "<date>|<meal>"
     for (const e of month ?? []) if (e.foodId) {
@@ -130,10 +133,10 @@ function useUsual(ctx: Ctx, date: string, added: Entry[] = []) {
       for (const id of ids) n[id] = Math.max(0, (n[id] ?? 0) - score);
       return { key: `m:${m.id}`, m, items, score };
     });
-    const foods = byScore(searchFoods(ctx.foods, '', order).filter((f) => !isWater({ foodId: f.id })).map((f) => ({ key: `f:${f.id}`, f, score: n[f.id] ?? 0 }))).slice(0, USUAL_MAX);
-    return byScore([...foods, ...saved]);
+    const foods = byScore(searchFoods(ctx.foods, '', order).filter((f) => !isWater({ foodId: f.id })).map((f) => ({ key: `f:${f.id}`, f, score: n[f.id] ?? 0 })));
+    return { usual: byScore([...foods.slice(0, USUAL_MAX), ...saved]), all: byScore([...foods, ...saved]) };
   }, [ctx.foods, ctx.meals, order, month]);
-  return { month, last, usual };
+  return { past, month, last, usual, all };
 }
 
 // Opens on what you usually eat, saved meals and single foods, each at the amount you had last time.
@@ -163,21 +166,34 @@ export function AddDialog({ ctx, meal: meal0, date, fromFoods, left, onClose, on
   // What this visit added, keyed by the row that added it ("m:<saved meal>", "f:<food>", or one-off keys).
   const [done, setDone] = useState<Record<string, Entry[]>>({});
   const added = Object.values(done).flat();
-  const { month, last, usual } = useUsual(ctx, date, added);
+  const { past, month, last, usual, all } = useUsual(ctx, date, added, left && FITS_DAYS);
   const hits = useFoodSearch(ctx.foods, q, ctx.recent);
   const meals = q ? ctx.meals.filter((m) => norm(m.name).includes(norm(q))) : ctx.meals;
   const [more, setMore] = useState(false);
-  // What fits in what's left, at the usual amount (a food never logged has none, so it's out); this visit's additions
-  // count as eaten, and stay in the list to take back.
+  // What fits in what's left, at the usual amount (a food not logged lately has none, so it's out), without what was
+  // already eaten today; this visit's additions count as eaten, and stay in the list to take back.
   const [fitting, setFitting] = useState(!!left);
   const leftNow = left && goalsLeft(left, sum(added));
-  const priced = usual.flatMap((r) => {
-    const n = 'm' in r ? sum(r.items) : last[r.f.id];
-    return n ? [{ ...r, kcal: n.kcal, carbs: n.carbs, fat: n.fat, protein: n.protein }] : [];
+  // Below them, ideas from the database that aren't usual foods (the owner: "it doesn't have to be my regular foods").
+  const logged = useMemo(() => new Set((past ?? []).map((e) => e.foodId)), [past]);
+  const eaten = new Set([...(past ?? []).filter((e) => e.date === date), ...added].flatMap((e) => (e.foodId ? [e.foodId] : [])));
+  const priced = (left ? all : []).flatMap((r) => {
+    const items = 'm' in r ? r.items : logged.has(r.f.id) ? [last[r.f.id]] : [];
+    const { kcal, carbs, fat, protein } = sum(items);
+    return items.length && (done[r.key] || !hadToday(items, eaten)) ? [{ ...r, kcal, carbs, fat, protein }] : [];
   });
-  const fits = leftNow ? whatFits(priced, leftNow, (r) => !!done[r.key]) : [];
-  // Nothing fits: the smallest usual food, whose name opens the amount picker for less of it.
-  const closest = priced.flatMap((r) => ('f' in r ? [r] : [])).sort((a, b) => a.kcal - b.kcal)[0];
+  const isDone = (r: { key: string }) => !!done[r.key];
+  // Whether it's a list of proteins is settled when it opens, so the rows don't all change once a tap brings enough.
+  const room = left && leftNow && { ...leftNow, protein: left.protein };
+  const short = !!left && proteinShort(left);
+  const fits = room ? whatFits(priced, room, isDone) : [];
+  const ideas = useMemo(() => (left && past ? ideasOf(ctx.foods, (id) => logged.has(id)).map(({ f, qty, unit }) => {
+    const item = itemFor(f, qty, unit);
+    return { ...item, key: `f:${f.id}`, f, item };
+  }) : []), [ctx.foods, past, logged]);
+  const ideasFit = room ? whatFits(ideas, room, isDone, IDEAS_SHOWN) : [];
+  // Nothing fits: the smallest such food, whose name opens the amount picker for less of it.
+  const closest = [...priced, ...ideas].flatMap((r) => ('f' in r && r.kcal > 0 && (!short || highProtein(r)) ? [r] : [])).sort((a, b) => a.kcal - b.kcal)[0];
   const day = date === today() ? '' : ` · ${fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })}`;
 
   // Returns false when the user chose not to add it again (the same food logged in the last half hour).
@@ -217,11 +233,14 @@ export function AddDialog({ ctx, meal: meal0, date, fromFoods, left, onClose, on
     return it ? add(key, it) : setSel(food!); // no amount on record yet: ask once
   };
 
-  const mealPick = (r: { key: string; m: SavedMeal; items: Item[] }) => <Pick key={r.key} saved on={!!done[r.key]} name={r.m.name} detail={mealDetail(r.items)}
+  // While protein is what's missing, each row says how much it brings.
+  const withProtein = (detail: string, n: Nut) => (fitting && short && !q ? `${detail} · ${n.protein} ג׳ חלבון` : detail);
+  const mealPick = (r: { key: string; m: SavedMeal; items: Item[] }) => <Pick key={r.key} saved on={!!done[r.key]} name={r.m.name} detail={withProtein(mealDetail(r.items), sum(r.items))}
     kcal={sum(r.items).kcal} onClick={() => toggle(r.key, () => r.items)} />;
-  const foodPick = (r: { key: string; f: Food }) => {
-    const e = last[r.f.id];
-    return <Pick key={r.key} on={!!done[r.key]} name={r.f.name} mine={r.f.source !== 'moh'} detail={e ? amountLabel(e) : undefined}
+  // `item`: the amount to add when there's none on record (an idea's serving)
+  const foodPick = (r: { key: string; f: Food; item?: Item }) => {
+    const e: Item | undefined = last[r.f.id] ?? r.item;
+    return <Pick key={r.key} on={!!done[r.key]} name={r.f.name} mine={r.f.source !== 'moh'} detail={e ? withProtein(amountLabel(e), e) : undefined}
       kcal={e?.kcal} onClick={() => toggle(r.key, () => (e ? [pickItem(e)] : null), r.f)} onOpen={() => !busy && setSel(r.f)} />;
   };
 
@@ -266,13 +285,21 @@ export function AddDialog({ ctx, meal: meal0, date, fromFoods, left, onClose, on
             {q ? meals.map((m) => mealPick({ key: `m:${m.id}`, m, items: mealItems(ctx.foods, m) })) : fitting && leftNow ? (
               <section aria-labelledby={`${uid}-f`}>
                 <h3 id={`${uid}-f`}>מה נכנס ב־{Math.max(0, Math.round(leftNow.kcal))} קק״ל שנותרו</h3>
-                {month && (fits.length ? <>
-                  <p className="muted small">{leftNow.protein > 0 ? 'מהרגילים שלך, בכמות הרגילה. קודם מה שעשיר בחלבון.' : 'מהרגילים שלך, בכמות הרגילה.'}</p>
-                  {fits.map((r) => ('m' in r ? mealPick(r) : foodPick(r)))}
-                </> : <>
-                  <p className="muted small" role="status">שום דבר מהרגילים שלך לא נכנס בכמות הרגילה.{closest && ' אפשר פחות ממנו: לחצו על השם לבחירת כמות.'}</p>
-                  {closest && foodPick(closest)}
-                </>)}
+                {past && <>
+                  {short && leftNow.protein > 0 && <p className="muted small">חסרים עוד {Math.ceil(leftNow.protein)} ג׳ חלבון, אז רק מה שעשיר בחלבון.</p>}
+                  {fits.length > 0 && <>
+                    <h4>מהרגילים שלך, בלי מה שכבר אכלת היום</h4>
+                    {fits.map((r) => ('m' in r ? mealPick(r) : foodPick(r)))}
+                  </>}
+                  {ideasFit.length > 0 && <>
+                    <h4>{fits.length ? 'עוד רעיונות' : 'רעיונות'}</h4>
+                    {ideasFit.map(foodPick)}
+                  </>}
+                  {!fits.length && !ideasFit.length && <>
+                    <p className="muted small" role="status">שום דבר מתאים לא נכנס בכמות הרגילה.{closest && ' אפשר פחות ממנו: לחצו על השם לבחירת כמות.'}</p>
+                    {closest && foodPick(closest)}
+                  </>}
+                </>}
                 <button className="link" onClick={() => setFitting(false)}>כל הרגילים</button>
               </section>
             ) : <>
@@ -384,6 +411,10 @@ const mealDetail = (items: Item[]) => items.map((i) => head(i.name)).join(' · '
 
 const QUICK_SHOWN = 6;
 
+const MONTH = 30; // days
+const FITS_DAYS = 90; // as far back as ctx.recent goes
+
+const IDEAS_SHOWN = 4;
 const USUAL_SHOWN = 10;
 const USUAL_MAX = 30; // single foods behind "עוד"; saved meals are all there
 
