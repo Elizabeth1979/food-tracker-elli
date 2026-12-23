@@ -554,9 +554,12 @@ test('what fits in what\'s left: today only, the usual things that fit, one tap 
   const kcal = () => fits.getByRole('button').evaluateAll((bs) => bs.filter((b) => !b.getAttribute('aria-label') && b.innerText.includes('\n'))
     .map((b) => Number(b.innerText.trim().split('\n').at(-1))));
   const all = await kcal();
-  assert.ok(all.length > 0 && all.length === await rows.count() && all.length <= 5, `${all}`);
+  assert.ok(all.length > 0 && all.length === await rows.count() && all.length <= 9, `${all}`);
   assert.ok(all.every((n) => n > 0 && n <= left), `${all} should all fit in ${left}`);
-  assert.ok(await fits.getByText(/קודם מה שעשיר בחלבון/).isVisible()); // protein still under its 50 g
+  assert.ok(await fits.getByRole('heading', { name: /רעיונות$/ }).isVisible()); // beyond the usual foods
+  // nothing already eaten today
+  const had = await page.evaluate(() => [...document.querySelectorAll('[aria-label^="מחק: "]')].map((b) => b.getAttribute('aria-label').slice(5)));
+  for (const name of had) assert.equal(await fits.getByRole('button', { name: `הוסף: ${name}`, exact: true }).count(), 0, name);
   // one tap adds it at the usual amount; what's left drops by it, and the row stays to take it back
   const first = rows.first();
   await first.tap();
@@ -577,6 +580,48 @@ test('what fits in what\'s left: today only, the usual things that fit, one tap 
   assert.equal(await button(/^מה נכנס ב־/).count(), 0);
   await button('יום הבא').tap();
   await page.getByText('היום', { exact: true }).waitFor();
+});
+
+// The owner's evening of 2026-12-23: 80 g of protein short, and it offered the beef she'd had for lunch, ghee, and coffee
+// with ghee. On its own page, with its own diary.
+test('what fits when protein is short: only proteins, not what was eaten today, and ideas beyond the usual foods', async () => {
+  const day = '2026-10-21', before = '2026-08-20'; // two months back still counts as usual
+  const e = (date, foodId, name, grams, kcal, protein, carbs, fat) => ({ id: `${date}${foodId}`, created_at: `${date}T10:00:00Z`, date, meal: 'lunch', foodId, name, grams, kcal, protein, carbs, fat });
+  const Entry = [
+    e(day, 'moh-647', 'בשר בקר, צלי בשמן קנולה', 150, 242, 26.4, 2.7, 13.8), e(day, 'moh-3499', 'תפוחי אדמה', 700, 1408, 19.4, 124.2, 91.2),
+    e(before, 'moh-4424', 'חמאה מזוככת, סמנה', 15, 132, 0, 0, 15), e(before, 'moh-1564', 'ביצה קשה שלמה, ללא קליפה, עם מלח', 99, 152, 12.4, 1, 10.4), e(before, 'moh-1815', 'שקדים', 10.5, 61, 2.2, 1, 5.2),
+  ];
+  const data = {
+    Entry, Food: [], Weight: [],
+    SavedMeal: [{ id: 'm', name: 'קפה עם סמנה', items: [{ foodId: 'moh-4424', name: 'חמאה מזוככת, סמנה', grams: 10, kcal: 88, protein: 0, carbs: 0, fat: 10 }] }],
+    Profile: [{ id: 'test-user', kcal: 1930, carbs: 130, fat: 101, protein: 126, recent: Entry.map((x) => x.foodId) }],
+  };
+  const context = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true, locale: 'he-IL' });
+  try {
+    const p = await context.newPage();
+    p.setDefaultTimeout(10000);
+    await p.clock.setFixedTime(new Date(`${day}T19:00:00`));
+    await p.addInitScript((d) => localStorage.setItem('food-tracker-test-data', d), JSON.stringify(data));
+    await p.goto(URL);
+    await button(/^מה נכנס ב־280 קק״ל\?$/, p).tap();
+    const fits = p.getByRole('region', { name: /^מה נכנס ב־/ });
+    const add = fits.getByRole('button', { name: /^הוסף: / });
+    const named = async () => (await add.evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label').slice(6))));
+    await add.first().waitFor();
+    assert.ok(await fits.getByText(/חסרים עוד 81 ג׳ חלבון/).isVisible());
+    const names = await named();
+    assert.match(names[0], /^ביצה קשה/); // the one usual food that fits: no beef (had today), ghee or almonds
+    assert.match(names[1], /^דג טונה, משומר במים/); // then ideas
+    const text = await fits.innerText();
+    assert.doesNotMatch(text, /בשר בקר|סמנה|שקדים/);
+    assert.equal(text.match(/ · [\d.]+ ג׳ חלבון/g)?.length, names.length, text); // each says how much protein it brings
+    // an idea is one tap too, at its serving, and can be taken back
+    await add.nth(1).tap();
+    await fits.getByRole('heading', { name: 'מה נכנס ב־168 קק״ל שנותרו' }).waitFor();
+    assert.equal(await add.nth(1).getAttribute('aria-pressed'), 'true'); // still in its place
+    await add.nth(1).tap();
+    await fits.getByRole('heading', { name: 'מה נכנס ב־280 קק״ל שנותרו' }).waitFor();
+  } finally { await context.close(); }
 });
 
 test('water: a glass at a time on its own line, not under a meal', async () => {

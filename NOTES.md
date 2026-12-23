@@ -2,6 +2,16 @@
 
 What was done in each work session and what's next. Newest first.
 
+## 2026-12-23: "מה נכנס" suggests what's actually missing
+
+**Done:**
+- The owner, with 280 kcal and 80 g of protein left, was offered the beef she'd had for lunch, ghee, and coffee with ghee. The list was only sorted by protein, and looked back 30 days, when that day was the only one logged.
+- Now (`whatFits` in `goals.ts`): with 10 g of protein or more missing, only foods high in protein (20% of the calories, the EU's "high protein" claim, and at least 5 g), each showing its protein. Never what was eaten today (a saved meal: when half its calories were), never plain fat. It looks back 90 days. A food with up to 5 g carbs fits even at the carb limit.
+- The owner: "it doesn't have to be my regular foods". Below the usual ones, up to 4 ideas (`src/ideas.ts`: 15 MoH foods with a normal serving, proteins first, light things for when protein is met). No AI.
+- Tests: `goals.test.ts` and a screen test replaying that evening.
+
+**Next:** the ideas are a fixed list; add or drop foods in `src/ideas.ts` as the owner says what she likes.
+
 ## 2026-11-15: a meal photo shows only on the foods logged with it
 
 **Done:**

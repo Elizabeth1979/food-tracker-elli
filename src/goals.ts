@@ -36,13 +36,28 @@ export function suggestGoals(b: Body): Goals {
 export const goalsLeft = (g: Goals, eaten: Goals): Goals =>
   ({ kcal: g.kcal - eaten.kcal, carbs: g.carbs - eaten.carbs, fat: g.fat - eaten.fat, protein: g.protein - eaten.protein });
 
+// A food that really brings protein: at least 20% of its calories (the EU's "high protein" claim, Regulation 1924/2006),
+// and a real amount of it (lettuce passes the 20%, with half a gram).
+export const highProtein = (x: Goals) => x.protein >= 5 && x.protein * 4 >= x.kcal * 0.2;
+// Had already: at least half of its calories come from foods eaten today, so a saved meal isn't out over its tomato.
+export const hadToday = (items: { foodId?: string | null; kcal: number }[], eaten: Set<string>) => {
+  const kcal = (xs: typeof items) => xs.reduce((n, x) => n + x.kcal, 0);
+  return kcal(items.filter((x) => x.foodId && eaten.has(x.foodId))) * 2 >= kcal(items);
+};
+// Protein is what's missing: enough of it that one serving is worth choosing for it.
+export const proteinShort = (left: Goals) => left.protein >= 10;
+// So few carbs that they don't matter: a protein yogurt isn't out because 3 g were left and it has 4.
+const CARBS_FREE = 5;
 // "What can I still eat?": the usual things whose usual amount fits in the calories and carbs left (carbs are a limit,
-// protein a minimum, fat what's left over). Protein still short → the most protein per calorie first; otherwise the
-// most often eaten first (the order given). `keep` stays in its place whatever it costs: this visit's additions,
-// so a tapped row doesn't vanish from under your finger.
+// protein a minimum, fat what's left over). Protein short → only what's high in protein, the most per calorie
+// first; otherwise the most often eaten first (the order given), without plain fats (butter, oil): nobody eats those alone.
+// `keep` stays in its place whatever it costs: this visit's additions, so a tapped row doesn't vanish from under
+// your finger.
 export function whatFits<T extends Goals>(xs: T[], left: Goals, keep: (x: T) => boolean = () => false, max = 5): T[] {
-  const fits = xs.filter((x) => keep(x) || (x.kcal > 0 && x.kcal <= left.kcal && x.carbs <= Math.max(0, left.carbs)));
-  const ranked = left.protein > 0 ? [...fits].sort((a, b) => b.protein / b.kcal - a.protein / a.kcal) : fits;
+  const short = proteinShort(left);
+  const suits = (x: T) => (short ? highProtein(x) : x.fat * 9 < x.kcal * 0.9);
+  const fits = xs.filter((x) => keep(x) || (x.kcal > 0 && x.kcal <= left.kcal && x.carbs <= Math.max(CARBS_FREE, left.carbs) && suits(x)));
+  const ranked = short ? [...fits].sort((a, b) => b.protein / b.kcal - a.protein / a.kcal) : fits;
   return ranked.slice(0, max);
 }
 
