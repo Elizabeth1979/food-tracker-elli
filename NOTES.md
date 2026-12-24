@@ -10,7 +10,12 @@ What was done in each work session and what's next. Newest first.
 - The question now shows the carbs, fat and protein that were read.
 - Tests: the jar's numbers in `search.test.ts` (misread asks, read right doesn't), the question's text in the screen test. The AI's reading itself has no automatic test (it needs the API key).
 
-**Next:** the owner scans the jar again to confirm it reads fat 3.9, carbs 0.
+**Later the same day, measured on the real AI** (a temporary Edge Function ran the prompts on the owner's 7 saved label photos, with the key already in Supabase; it now answers 410 and can be deleted in the dashboard):
+- Before today, Haiku misread the lupin jar every time (0 of 6: mostly the fibre as carbs), and the bread and labneh too. The first fix above got 10 of 13. Giving saturated fat, sugars and fibre their own fields got 28 of 28 over the 7 labels, so no need for a dearer model (Sonnet was also right each time). More effort (`medium`) didn't help.
+- The name: the scan said "זיתים", then nothing, as the photographed side shows only the edge of "lupi…". It may now use any words on the package, in everyday Hebrew, and stays empty otherwise. On the jar it isn't always "תורמוס" (sometimes "לופיני").
+- Saved foods that kept a misread: labneh carbs 1 (label: 2) and coconut water carbs 3 (label: 4), both the sugars line. Sunflower seeds (575 kcal, fat 3.9) and cottage (350 kcal) don't add up either and have no photo kept.
+
+**Next:** with the owner's OK, correct those saved foods.
 
 ## 2026-12-23: "מה נכנס" suggests what's actually missing
 
