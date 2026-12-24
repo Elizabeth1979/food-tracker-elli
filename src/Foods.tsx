@@ -22,7 +22,7 @@ export const labelFood = (l: Label): Partial<Food> => ({
 // null when the user goes back to fix it. The label photo the values were read from is kept with the food.
 export async function saveFood(foods: Food[], f: Partial<Food>, scan?: File | null): Promise<Food | null> {
   const dup = sameFood(foods, f), est = kcalOff(f);
-  const why = [dup && `כבר יש לך ״${dup.name}״.`, est != null && `${f.kcal} קלוריות לא מתאימות לחלבון, לפחמימות ולשומן, שנותנים בערך ${est}. אולי הטבלה נקראה לא נכון.`];
+  const why = [dup && `כבר יש לך ״${dup.name}״.`, est != null && `${f.kcal} קלוריות לא מתאימות לפחמימות (${f.carbs} ג׳), לשומן (${f.fat} ג׳) ולחלבון (${f.protein} ג׳), שנותנים בערך ${est}. אולי אחד המספרים נקרא לא נכון: כדאי להשוות אותם לאריזה.`];
   if ((dup || est != null) && !(await confirmIt('לשמור בכל זאת?', 'שמור בכל זאת', why.filter(Boolean).join(' ')))) return null;
   const row = { ...f, source: 'user' }; // app edits win over the shipped food files
   const { data, errors } = f.id ? await client.models.Food.update(row as Food) : await client.models.Food.create(row as Food);

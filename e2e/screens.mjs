@@ -941,7 +941,7 @@ test('a new food: calories that don\'t fit its macros, or a food you have, ask f
   // the owner's cottage cheese, its sodium (350) read as calories: 11 g protein, 5 g fat and 1.5 g carbs make 95
   await button('מזון חדש', mine).tap();
   await fill('קוטג׳ בדיקה', 350);
-  await warn.getByText(/350 קלוריות לא מתאימות .* בערך 95/).waitFor();
+  await warn.getByText(/350 קלוריות לא מתאימות לפחמימות \(1\.5 ג׳\), לשומן \(5 ג׳\) ולחלבון \(11 ג׳\), שנותנים בערך 95/).waitFor(); // says which numbers to check
   await button('ביטול', warn).tap();
   assert.ok(await form().isVisible()); // back in the form, to fix it
   await button('שמור', form()).tap();
