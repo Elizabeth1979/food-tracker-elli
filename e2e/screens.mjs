@@ -67,9 +67,9 @@ const photoCount = async (label) => {
   return n;
 };
 // A photo of a package's label, through the add window's one camera button.
-const scanLabel = async () => {
+const scanLabel = async (note = 'תווית') => {
   await dialog().getByLabel('צילום', { exact: true }).setInputFiles({ name: 'label.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(await sampleJpeg(), 'base64') });
-  await dialog().getByRole('textbox', { name: /^הערה/ }).fill('תווית');
+  await dialog().getByRole('textbox', { name: /^הערה/ }).fill(note);
   await button('זהה מזונות', dialog()).tap();
   await dialog().getByRole('status').filter({ hasText: 'נקרא מהתווית' }).waitFor();
 };
@@ -961,6 +961,31 @@ test('a label scanned again offers the food it made, says it was logged today, a
   await button('זו תווית, לא ארוחה', dialog()).tap();
   await have.waitFor();
   await button('סגור', dialog()).tap();
+});
+
+test('a label noted with another food: the product first, then the other food, not lost', async () => {
+  await openAdd();
+  await scanLabel('תווית עם קצת נפוליאון');
+  await dialog().getByRole('status').filter({ hasText: 'זיהינו גם: גבינת שמנת נפוליאון' }).waitFor();
+  await button('להשתמש בקיים', dialog()).tap();
+  await dialog().getByRole('spinbutton').first().waitFor();
+  await button('הוסף', dialog()).tap();
+  const again = button('הוסף שוב'); // the multivitamin was logged by an earlier test
+  const cheese = dialog().getByRole('combobox', { name: 'מזון' });
+  await again.or(cheese).first().waitFor();
+  if (await again.count()) await again.tap();
+  await cheese.waitFor();
+  assert.match(await cheese.locator('option:checked').innerText(), /גבינת שמנת.*נפוליאון/);
+  await button(/^הוסף \(1\)/, dialog()).tap();
+  await button(/^סיום · נוספו 2/, dialog()).tap();
+  await dialog().waitFor({ state: 'detached' });
+  // put the day back as it was
+  for (const name of [/^מחק: גבינת שמנת.*נפוליאון/, /^מחק: מולטי ויטמין/]) {
+    const del = page.getByRole('button', { name }), n = await del.count();
+    await del.last().tap();
+    for (let i = 0; i < 50 && (await del.count()) === n; i++) await page.waitForTimeout(100);
+    assert.equal(await del.count(), n - 1);
+  }
 });
 
 test('a new food: calories that don\'t fit its macros, or a food you have, ask first; the label photo stays with the food', async () => {

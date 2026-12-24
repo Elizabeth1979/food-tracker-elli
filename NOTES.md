@@ -2,6 +2,15 @@
 
 What was done in each work session and what's next. Newest first.
 
+## 2026-12-24: a label photo no longer drops the rest of the meal
+
+**Done:**
+- The owner sent two photos and the note "a few chips with a little Napoleon (cream cheese)" and was offered only the chips. One photo was the chips' nutrition table, so the whole request was taken for a label: the note and the other photo were dropped.
+- Now `meal-photo` returns the other foods next to `label`, without the product itself. The app says "זיהינו גם: …", logs the product from its label, then opens the review list with the rest. Going back from the label drops them. No database change.
+- Tests: a screen test (fails on the old code). On the real AI with made-up photos: the cheese came back in 11 of 12 runs with a table and that note (the miss: only the table photographed, read as tomato sauce); a label alone added nothing extra in 8 of 8. A bare "נפוליאון" was matched to cream cheese, not the cake.
+
+**Next:** the amount in the note ("a few pieces") isn't filled in for the labelled product; the owner picks it.
+
 ## 2026-12-24: one photo button, and a label scanned twice
 
 **Done:**

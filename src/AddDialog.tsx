@@ -162,6 +162,7 @@ export function AddDialog({ ctx, meal: meal0, date, fromFoods, left, onClose, on
   const [scanned, setScanned] = useState<File | null>(null); // that label photo, kept with the food once saved
   const [notMeal, setNotMeal] = useState<Shots | null>(null); // what it was picked with, for "זו ארוחה, לא תווית"
   const [asMeal, setAsMeal] = useState<string | null>(null); // that was tapped: read them as a meal at once, with this note
+  const [rest, setRest] = useState<Asking | null>(null); // the other foods read with that label, to go on to once it's logged
   const [err, setErr] = useState('');
   const uid = useId();
   const [busy, setBusy] = useState(false);
@@ -212,9 +213,10 @@ export function AddDialog({ ctx, meal: meal0, date, fromFoods, left, onClose, on
     } finally { setBusy(false); }
     if (initial) onClose(); // opened on one food from the מזונות tab
     setSel(null); stopWriting(); setQ('');
+    if (sel && rest) { setRest(rest); setWriting(true); }
     return es;
   };
-  const stopWriting = () => { setWriting(false); setPhotos([]); setDescribe(''); setAsMeal(null); };
+  const stopWriting = () => { setWriting(false); setPhotos([]); setDescribe(''); setAsMeal(null); setRest(null); };
   const use = (f: Food) => { setCreating(null); setChecking(null); setErr(''); setSel(f); };
   const created = (f: Food) => { ctx.setFoods([...ctx.foods.filter((x) => x.id !== f.id), f]); use(f); };
   const saveLabel = async (f: Partial<Food>) => {
@@ -254,7 +256,8 @@ export function AddDialog({ ctx, meal: meal0, date, fromFoods, left, onClose, on
     <Modal title={`הוספה ליומן${day}`} onClose={onClose}
       // Always there, so the sheet doesn't grow and shift the rows on the first tap.
       footer={!sel && !writing && !checking && <button className="btn primary" onClick={onClose}>{added.length ? `סיום · נוספו ${added.length} · ${sum(added).kcal} קק״ל` : 'סיום'}</button>}
-      onBack={() => { if (sel && !initial) { setSel(null); return true; } if (writing) { stopWriting(); return true; } if (checking) { setChecking(null); return true; } return false; }}>
+      onBack={() => { if (sel && !initial) { setSel(null); setRest(null); return true; } if (writing) { stopWriting(); return true; } if (checking) { setChecking(null); setRest(null); return true; } return false; }}>
+      {rest && !writing && <p role="status">זיהינו גם: {rest.seen.items.filter((i) => !i.hidden).map((i) => i.name).join(', ')}. נמשיך לשם אחרי ההוספה.</p>}
       {sel ? (
         <div className="picked">
           {fromFoods && <button className="link" onClick={() => setSel(null)}><Icon name="arrow-right" />חזרה לחיפוש</button>}
@@ -264,11 +267,11 @@ export function AddDialog({ ctx, meal: meal0, date, fromFoods, left, onClose, on
         <>
           <LabelCheck food={checking} foods={ctx.foods} logged={[...month ?? [], ...added].filter((e) => e.date === date)} onSave={saveLabel} onUse={use} onEdit={(f) => setCreating(f)} />
           {err && <p className="error" role="alert">{err}</p>}
-          {notMeal && <button className="link start" onClick={() => { setErr(''); setChecking(null); setPhotos(notMeal.files); setAsMeal(notMeal.note); setWriting(true); }}><Icon name="utensils" />זו ארוחה, לא תווית</button>}
+          {notMeal && <button className="link start" onClick={() => { setErr(''); setChecking(null); setRest(null); setPhotos(notMeal.files); setAsMeal(notMeal.note); setWriting(true); }}><Icon name="utensils" />זו ארוחה, לא תווית</button>}
         </>
       ) : writing ? (
         <>
-          <TextOrPhoto ctx={ctx} files={photos} describe={describe} asMeal={asMeal} cta="הוסף" onLabel={(f, file, from) => { stopWriting(); setErr(''); setChecking(f); setScanned(file); setNotMeal(from); }} onAdd={async (items, shots) => {
+          <TextOrPhoto ctx={ctx} files={photos} describe={describe} asMeal={asMeal} start={rest} cta="הוסף" onLabel={(f, file, from, others) => { stopWriting(); setRest(others); setErr(''); setChecking(f); setScanned(file); setNotMeal(from); }} onAdd={async (items, shots) => {
             const es = await add(`w:${Date.now()}`, items);
             if (es) shots.forEach((s) => void savePhoto(s, date, meal, es).then(onPhoto)); // a failure shows in the app's error banner
           }} />
@@ -526,9 +529,11 @@ function Thumb({ file, n, onRemove }: { file: File; n: number; onRemove: () => v
 // `describe`: words from the search, read at once. `shots` are the photos the list came from, kept with the meal.
 // A photo of a nutrition label goes to `onLabel` as a food to check, with everything it was picked with. When the AI
 // took one for the other, a button on either side switches (`asMeal`: the note of photos to read as a meal at once).
+// Foods read beside the label (chips with their label, and the cheese they were eaten with) go along with it as `rest`
+// and come back as `start` once the product is logged, to match at once.
 type Shots = { files: File[]; note: string };
 type Asking = { seen: Seen; said: string; files: File[] };
-function TextOrPhoto({ ctx, files = [], describe, asMeal, cta, onLabel, onAdd }: { ctx: Ctx; files?: File[]; describe?: string; asMeal: string | null; cta: string; onLabel: (f: Partial<Food>, file: File, from: Shots) => void; onAdd: (items: Item[], shots: File[]) => void }) {
+function TextOrPhoto({ ctx, files = [], describe, asMeal, start, cta, onLabel, onAdd }: { ctx: Ctx; files?: File[]; describe?: string; asMeal: string | null; start: Asking | null; cta: string; onLabel: (f: Partial<Food>, file: File, from: Shots, rest: Asking | null) => void; onAdd: (items: Item[], shots: File[]) => void }) {
   const [text, setText] = useState(asMeal ?? describe ?? '');
   const [parsed, setParsed] = useState<Parsed[] | null>(null);
   const [busy, setBusy] = useState<{ file: File | null; text: string } | null>(null); // being read, with what to show
@@ -541,22 +546,23 @@ function TextOrPhoto({ ctx, files = [], describe, asMeal, cta, onLabel, onAdd }:
     setAsk(null); setBusy({ file: a.files[0] ?? null, text: 'מתאים למאגר המזון…' });
     try { setParsed(await matchMeal(ctx.foods, ctx.recent, a.seen, a.said, answers)); setShots(a.files); } finally { setBusy(null); }
   };
-  // A label that shows no product name takes the note as its name, to check like the rest.
-  const label = async (file: File, from: Shots) => {
+  const proceed = async (a: Asking) => (a.seen.questions.length ? setAsk(a) : match(a, []));
+  // A label that shows no product name takes the note as its name, to check like the rest; not a note about other foods too.
+  const label = async (file: File, from: Shots, rest: Asking | null = null) => {
     setErr(''); setParsed(null); setBusy({ file, text: 'קורא את התווית…' });
-    try { const f = labelFood(await readLabel(file)); onLabel({ ...f, name: f.name || from.note.trim() }, file, from); }
+    try { const f = labelFood(await readLabel(file)); onLabel({ ...f, name: f.name || (rest ? '' : from.note.trim()) }, file, from, rest); }
     catch (x: any) { setErr(x.message); } finally { setBusy(null); }
   };
   const read = async (fs: File[], said: string, isMeal = false) => {
     setErr(''); setPicked([]); setBusy({ file: fs[0] ?? null, text: fs.length ? 'מזהה מזונות בתמונה…' : 'מזהה את המנה…' });
     try {
       const seen = await readMeal(fs, said, isMeal);
-      if (seen.label != null) await label(fs[seen.label], { files: fs, note: said });
-      else if (seen.questions.length) setAsk({ seen, said, files: fs });
-      else await match({ seen, said, files: fs }, []);
+      const file = seen.label != null && fs[seen.label];
+      if (file) await label(file, { files: fs, note: said }, seen.items.length ? { seen, said, files: fs.filter((f) => f !== file) } : null);
+      else await proceed({ seen, said, files: fs });
     } catch (x: any) { setErr(x.message); } finally { setBusy(null); }
   };
-  useEffect(() => { if (asMeal != null) void read(files, asMeal, true); else if (describe) void read([], describe); }, [describe, asMeal]);
+  useEffect(() => { if (start) void proceed(start); else if (asMeal != null) void read(files, asMeal, true); else if (describe) void read([], describe); }, [describe, asMeal]);
   if (parsed)
     return (
       <>
@@ -576,7 +582,7 @@ function TextOrPhoto({ ctx, files = [], describe, asMeal, cta, onLabel, onAdd }:
       <fieldset className="form" disabled={!!busy}>
         <label>
           <span>מה אכלת? אפשר עם כמויות, מופרד בפסיקים</span>
-          <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="יוגורט 150 גרם, 10 ענבים, כף חמאת בוטנים, 2 כפות גרנולה" autoFocus={!files.length && !describe} />
+          <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="יוגורט 150 גרם, 10 ענבים, כף חמאת בוטנים, 2 כפות גרנולה" autoFocus={!files.length && !describe && !start} />
         </label>
         {!busy && <>
           <div className="grid2">
