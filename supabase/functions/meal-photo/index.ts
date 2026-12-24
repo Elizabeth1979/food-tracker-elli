@@ -73,7 +73,7 @@ const num = (d: string) => z.number().describe(d);
 const opt = (d: string) => z.number().nullable().describe(`${d}, or null when the label doesn't list it`);
 const Label = z.object({
   isLabel: z.boolean().describe('false when the photo is not a nutrition facts table'),
-  name: z.string().describe('Product name in Hebrew as printed on the package, or "" when not visible'),
+  name: z.string().describe('Product name in Hebrew: as printed on the package; when the photographed side does not show it whole, the food that any words visible on the package (partly cut off, in another language) say it is, by its everyday Israeli name, not transliterated ("chickpeas" is "חומוס"); "" when nothing printed tells. Never from the look of the food alone'),
   per: z.enum(['100g', 'serving']).describe('Which column the values below come from: "100g" (also per 100 ml) whenever the label has it'),
   servingG: z.number().nullable().describe('Grams (or ml) in one serving, when the label states it'),
   servingIsPiece: z.boolean().describe('true when the label says one serving is a single countable piece, e.g. "מנה = 1 מסטיק", "1 חטיף", "1 יחידה", "1 טבליה", "1 כמוסה"; false for a bag, a cup, grams only, or several pieces'),
@@ -89,8 +89,12 @@ const Label = z.object({
     value: z.string().describe('The value printed on that same line in the chosen column, e.g. "3.9", "<0.5"; "" when the line has none ("מתוכם:")'),
   })).describe('The table\'s lines from energy to protein, top to bottom, one entry per printed line; no vitamins or minerals but sodium'),
   kcal: num('Energy in kcal (קלוריות), not kJ'),
+  // saturated, sugars and fibre aren't used: each has its own field so its number can't land in fat or carbs.
+  saturated: opt('Saturated fat (רוויות) in g'),
   fat: num('Total fat (סך שומנים) in g, not the saturated (רוויות) or trans line under it'),
   carbs: num('Total carbohydrates (פחמימות) in g, not the sugars or fibre (סיבים) line; often 0'),
+  sugars: opt('Sugars (סוכרים) in g'),
+  fibre: opt('Dietary fibre (סיבים תזונתיים) in g, its own line, never part of carbs'),
   protein: num('Protein (חלבונים) in g'),
   sodium: opt('Sodium (נתרן) in mg; if only salt in g is printed, salt × 400'),
   calcium: opt('Calcium (סידן) in mg'),
