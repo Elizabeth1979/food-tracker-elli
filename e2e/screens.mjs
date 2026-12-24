@@ -66,6 +66,13 @@ const photoCount = async (label) => {
   await dialog().waitFor({ state: 'detached' });
   return n;
 };
+// A photo of a package's label, through the add window's one camera button.
+const scanLabel = async () => {
+  await dialog().getByLabel('צילום', { exact: true }).setInputFiles({ name: 'label.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(await sampleJpeg(), 'base64') });
+  await dialog().getByRole('textbox', { name: /^הערה/ }).fill('תווית');
+  await button('זהה מזונות', dialog()).tap();
+  await dialog().getByRole('status').filter({ hasText: 'נקרא מהתווית' }).waitFor();
+};
 const openAdd = async () => { await button(/הוספה$/).tap(); await dialog().waitFor(); };
 // The day's vitamins and minerals, folded under one summary; `vitamin(name)` reads a row's amount (opens it if needed).
 const vitamins = () => page.getByRole('group', { name: 'ויטמינים ומינרלים שצרכת היום' });
@@ -871,9 +878,8 @@ test('a supplement from its label: every vitamin per tablet, logged, and summed 
   for (const name of ['ויטמין D', 'ויטמין C', 'ברזל', 'מגנזיום', 'אבץ']) before[name] = await vitamin(name);
   await vitamins().getByText('ויטמינים ומינרלים שצרכת היום').tap();
   await openAdd();
-  // the label button opens the camera; test mode reads any photo as a multivitamin's label, values per tablet
-  await dialog().getByLabel('תווית').setInputFiles({ name: 'label.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(await sampleJpeg(), 'base64') });
-  await dialog().getByRole('status').filter({ hasText: 'נקרא מהתווית' }).waitFor();
+  // the same camera button as a meal: test mode takes a photo noted "תווית" for a multivitamin's label, per tablet
+  await scanLabel();
   assert.equal(await dialog().getByRole('textbox', { name: 'שם המוצר' }).inputValue(), 'מולטי ויטמין');
   assert.ok(await dialog().getByText('הערכים לטבליה אחת:').isVisible());
   // "עריכה" opens the full form, filled in; closing it comes back to the check
@@ -927,6 +933,35 @@ test('a supplement from its label: every vitamin per tablet, logged, and summed 
   await button('סגור', dialog()).tap();
 });
 
+test('a label scanned again offers the food it made, says it was logged today, and a wrong guess can be switched', async () => {
+  await openAdd();
+  await scanLabel(); // the multivitamin of the test before: the same but for the magnesium added there by hand
+  const have = dialog().getByRole('region', { name: 'כבר יש לך' });
+  await have.getByText(/כבר יש לך ״מולטי ויטמין״, עם ויטמינים או מינרלים אחרים/).waitFor();
+  await have.getByText(/כבר רשום ביום הזה: .*2 טבליה/).waitFor();
+  const mine = () => page.evaluate(() => JSON.stringify(localStorage).split('source').length); // foods of one's own
+  const before = await mine();
+  await button('לעדכן את הקיים לערכים מהתווית', have).tap(); // the magnesium isn't on the label, so it's gone
+  await dialog().getByRole('spinbutton').first().waitFor();
+  await page.keyboard.press('Escape'); // back to the list, nothing logged
+  await scanLabel();
+  await have.getByText(/כבר יש לך ״מולטי ויטמין״, עם אותם ערכים/).waitFor();
+  // found by its values under any name, too
+  await dialog().getByRole('textbox', { name: 'שם המוצר' }).fill('ויטמינים');
+  assert.ok(await have.isVisible());
+  await button('להשתמש בקיים', have).tap();
+  await dialog().getByRole('spinbutton').first().waitFor(); // straight to the amount
+  assert.equal(await mine(), before);
+  await page.keyboard.press('Escape');
+  // taken for a label: one tap reads the same photo as a meal, and one tap back
+  await scanLabel();
+  await button('זו ארוחה, לא תווית', dialog()).tap();
+  await button(/^זו תווית, לא ארוחה/, dialog()).waitFor();
+  assert.ok(await dialog().getByRole('combobox', { name: 'מזון' }).count());
+  await button('זו תווית, לא ארוחה', dialog()).tap();
+  await have.waitFor();
+  await button('סגור', dialog()).tap();
+});
 
 test('a new food: calories that don\'t fit its macros, or a food you have, ask first; the label photo stays with the food', async () => {
   await openFoods();

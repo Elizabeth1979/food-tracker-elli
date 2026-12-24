@@ -49,7 +49,7 @@ export const syncPending = async () => {};
 export const hasPending = () => false;
 
 // A signed-in "test user", and a photo reader that answers with a fixed sample instead of calling Claude:
-// a meal, or for `mode: 'label'` a multivitamin's label (per tablet, with vitamins beyond the four columns in `extra`).
+// a meal, or for a photo with "תווית" in the note (until the user says it's a meal) and `mode: 'label'` a multivitamin's label (per tablet, with vitamins beyond the four columns in `extra`).
 // A note or description that mentions soup gets a corn soup with a question; picking it (`mode: 'pick'`) finds no
 // database food for it, so it comes back as ingredients. "סלט עוף" asks which salad and comes back as that one's
 // ingredients; "סלט ירקות" comes with a guessed oil and asks how much ("בלי" drops it). Every other item gets the
@@ -88,8 +88,8 @@ export const supabase = {
   },
 };
 
-type Demo = { mode?: string; note?: string; items?: { name: string; qty: number; unit: string; grams?: number; answers?: string[]; candidates: { id: string }[] }[] };
-function demoAnswer({ mode, note = '', items = [] }: Demo) {
+type Demo = { mode?: string; images?: string[]; meal?: boolean; note?: string; items?: { name: string; qty: number; unit: string; grams?: number; answers?: string[]; candidates: { id: string }[] }[] };
+function demoAnswer({ mode, images = [], meal, note = '', items = [] }: Demo) {
   if (mode === 'label')
     return {
       label: {
@@ -110,6 +110,7 @@ function demoAnswer({ mode, note = '', items = [] }: Demo) {
         return { id: i.candidates[0]?.id ?? null, qty: said.includes('בלי') ? 0 : i.qty, unit: i.unit, grams: i.grams, parts: [] };
       }),
     };
+  if (images.length && !meal && note.includes('תווית')) return { items: [], questions: [], label: images.length - 1 };
   if (note.includes('מרק')) return { items: [SOUP], questions: [{ item: 0, text: 'איך היה המרק?', options: ['סמיך ושמנתי', 'צלול'] }] };
   if (note.includes('סלט עוף')) return { items: [{ name: 'סלט עוף', qty: 1, unit: 'מנה', grams: 200 }], questions: [{ item: 0, text: 'איזה סלט עוף?', options: ['סלט עוף עם מיונז', 'סלט ירוק עם עוף'] }] };
   if (note.includes('ספגטי בולונז')) return { items: [{ name: 'ספגטי מבושל', qty: 250, unit: 'גרם', grams: 250 }, { name: 'רוטב בולונז', qty: 200, unit: 'גרם', grams: 200 }, { name: 'שמן זית', qty: 1, unit: 'כף', grams: 10, hidden: true }], questions: [] };

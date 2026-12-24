@@ -3,7 +3,7 @@ import { client, hasPending, listEntries, supabase, syncPending, type Entry, typ
 import { GRAMS, json, matchMealWith, unitsOf, warmSearch, type AskPick, type Picked, type Seen, type Unit } from './search';
 
 export { client, hasPending, syncPending };
-export { GRAMS, json, unitsOf, searchFoods, matchFoods, hasFat, parseLine, splitAnd, unitFor, isFFQ, kcalOff, sameFood, type Unit, type Parsed, type Question, type Seen } from './search';
+export { GRAMS, json, unitsOf, searchFoods, matchFoods, hasFat, parseLine, splitAnd, unitFor, isFFQ, kcalOff, sameFood, sameValues, type Unit, type Parsed, type Question, type Seen } from './search';
 export type { Food, Entry, SavedMeal, Profile, BodyInfo, Weight } from './db';
 export type MealKey = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 export const MICROS = [
@@ -186,11 +186,12 @@ const shrink = async (file: File, max = 1024) => (await shrunk(file, max)).toDat
 // Several photos of one meal (another angle, the drink) are read together, so a food two photos show counts once.
 export const MAX_PHOTOS = 4; // the meal-photo function's limit too
 // What's in a meal: from its photos (with the user's note), or with none from a description alone ("מרק תירס ממסעדת סושי").
-export async function readMeal(files: File[], note: string): Promise<Seen> {
+// `label`: which photo is a package's nutrition table instead, to read with `readLabel`; `isMeal` rules that out.
+export async function readMeal(files: File[], note: string, isMeal = false): Promise<Seen & { label?: number }> {
   const images = await Promise.all(files.map((f) => shrink(f)));
-  const { data, error } = await supabase.functions.invoke<Partial<Seen> & { error?: string }>('meal-photo', { body: { images, note } });
+  const { data, error } = await supabase.functions.invoke<Partial<Seen> & { label?: number; error?: string }>('meal-photo', { body: { images, note, meal: isMeal } });
   if (error || !data?.items) throw new Error(data?.error ?? (files.length ? 'זיהוי התמונה לא זמין כרגע. אפשר לכתוב את הארוחה במקום.' : 'הזיהוי לא זמין כרגע. אפשר לבדוק את הרשימה בלעדיו.'));
-  return { items: data.items, questions: data.questions ?? [] };
+  return { items: data.items, questions: data.questions ?? [], label: data.label };
 }
 // Then the AI matches each item to one of its closest database foods (see matchMealWith in search.ts).
 const askPick: AskPick = async (body) => {
