@@ -1,10 +1,10 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import type { Ctx } from './App';
-import { GRAMS, MEALS, isDish, loadMoh, isWater, mealNow, placeOf, head, addDays, addEntries, addUnit, json, MAX_PHOTOS, amountLabel, client, fmtDate, itemFor, loadEntries, mealItems, parseLine, matchMeal, pickItem, readLabel, readMeal, savePhoto, scale, searchFoods, sum, today, unitsOf, type Entry, type Food, type Item, type MealKey, type MealPhoto, type Nut, type Parsed, type Question, type SavedMeal, type Seen, type Unit } from './lib';
+import { GRAMS, MEALS, isDish, loadMoh, isWater, mealNow, placeOf, head, addDays, addEntries, addUnit, json, MAX_PHOTOS, amountLabel, client, fmtDate, itemFor, loadEntries, mealItems, parseLine, matchMeal, pickItem, readLabel, readMeal, sameFood, sameValues, savePhoto, scale, searchFoods, sum, today, unitsOf, type Entry, type Food, type Item, type MealKey, type MealPhoto, type Nut, type Parsed, type Question, type SavedMeal, type Seen, type Unit } from './lib';
 import { norm, repeatOf, unitGuesser } from './search';
 import { goalsLeft, hadToday, highProtein, proteinShort, whatFits, type Goals } from './goals';
 import { ideasOf } from './ideas';
-import { AiTag, FileButton, FoodHit, MINE_HINT, useFoodSearch, Modal, PhotoPick, confirmIt, Reading, UNIT_HINT, UnitInputs, Why, unitOf, usePhotoUrl, type UnitDraft } from './ui';
+import { AiTag, FoodHit, MINE_HINT, useFoodSearch, Modal, PhotoPick, confirmIt, Reading, UNIT_HINT, UnitInputs, Why, unitOf, usePhotoUrl, type UnitDraft } from './ui';
 import { FoodForm, labelFood, saveFood } from './Foods';
 import { ReviewList } from './Review';
 import { Icon } from './icons';
@@ -146,7 +146,8 @@ function useUsual(ctx: Ctx, date: string, added: Entry[] = [], days = MONTH) {
 // No meal buttons: what's added goes to the meal of the time of day (the owner doesn't care which), and an entry
 // can still be moved to another meal from the diary. The phone's back button (or Esc) steps back from the amount
 // or typing view to the list, and from the list closes it.
-// A nutrition label goes straight in: photo, check the name and values, then the amount; the full form only on "עריכה".
+// A photo of a nutrition label is recognized as one: check the name and values, then the amount; the full form only on "עריכה".
+// A label scanned before offers the food it made then, and says if it's already logged that day.
 // `left` (what's left of today's goals) opens it on "what fits": the usual things that fit, each still one tap.
 // `fromFoods` (a food tapped in the מזונות page) keeps that page's own look: "חזרה לחיפוש", 100 g.
 export function AddDialog({ ctx, meal: meal0, date, fromFoods, left, onClose, onAdded, onRemoved, onPhoto, initial }: { ctx: Ctx; meal: MealKey; date: string; fromFoods?: boolean; left?: Goals; onClose: () => void; onAdded: (e: Entry[]) => void; onRemoved?: (e: Entry[]) => void; onPhoto?: (p: MealPhoto) => void; initial?: Food }) {
@@ -157,9 +158,10 @@ export function AddDialog({ ctx, meal: meal0, date, fromFoods, left, onClose, on
   const [describe, setDescribe] = useState(''); // a search with no good match, sent to recognition as words
   const [sel, setSel] = useState<Food | null>(initial ?? null);
   const [creating, setCreating] = useState<Partial<Food> | null>(null); // the full new-food form, with what's known
-  const [labelShot, setLabelShot] = useState<File | null>(null); // a label photo being read
   const [checking, setChecking] = useState<Partial<Food> | null>(null); // a read label, to check before logging
   const [scanned, setScanned] = useState<File | null>(null); // that label photo, kept with the food once saved
+  const [notMeal, setNotMeal] = useState<Shots | null>(null); // what it was picked with, for "זו ארוחה, לא תווית"
+  const [asMeal, setAsMeal] = useState<string | null>(null); // that was tapped: read them as a meal at once, with this note
   const [err, setErr] = useState('');
   const uid = useId();
   const [busy, setBusy] = useState(false);
@@ -209,16 +211,14 @@ export function AddDialog({ ctx, meal: meal0, date, fromFoods, left, onClose, on
       setDone((d) => ({ ...d, [key]: [...(d[key] ?? []), ...es] }));
     } finally { setBusy(false); }
     if (initial) onClose(); // opened on one food from the מזונות tab
-    setSel(null); setWriting(false); setPhotos([]); setDescribe(''); setQ('');
+    setSel(null); stopWriting(); setQ('');
     return es;
   };
-  const readShot = async (file: File) => {
-    setErr(''); setLabelShot(file);
-    try { setChecking(labelFood(await readLabel(file))); setScanned(file); } catch (x: any) { setErr(x.message); } finally { setLabelShot(null); }
-  };
-  const created = (f: Food) => { ctx.setFoods([...ctx.foods, f]); setCreating(null); setChecking(null); setSel(f); };
+  const stopWriting = () => { setWriting(false); setPhotos([]); setDescribe(''); setAsMeal(null); };
+  const use = (f: Food) => { setCreating(null); setChecking(null); setErr(''); setSel(f); };
+  const created = (f: Food) => { ctx.setFoods([...ctx.foods.filter((x) => x.id !== f.id), f]); use(f); };
   const saveLabel = async (f: Partial<Food>) => {
-    try { const food = await saveFood(ctx.foods, f, scanned); if (food) created(food); } catch (x: any) { setErr(x.message); }
+    try { const food = await saveFood(ctx.foods, f, scanned, true); if (food) created(food); } catch (x: any) { setErr(x.message); }
   };
   const takeBack = async (key: string) => {
     const es = done[key];
@@ -254,17 +254,21 @@ export function AddDialog({ ctx, meal: meal0, date, fromFoods, left, onClose, on
     <Modal title={`הוספה ליומן${day}`} onClose={onClose}
       // Always there, so the sheet doesn't grow and shift the rows on the first tap.
       footer={!sel && !writing && !checking && <button className="btn primary" onClick={onClose}>{added.length ? `סיום · נוספו ${added.length} · ${sum(added).kcal} קק״ל` : 'סיום'}</button>}
-      onBack={() => { if (sel && !initial) { setSel(null); return true; } if (writing) { setWriting(false); setPhotos([]); setDescribe(''); return true; } if (checking) { setChecking(null); return true; } return false; }}>
+      onBack={() => { if (sel && !initial) { setSel(null); return true; } if (writing) { stopWriting(); return true; } if (checking) { setChecking(null); return true; } return false; }}>
       {sel ? (
         <div className="picked">
           {fromFoods && <button className="link" onClick={() => setSel(null)}><Icon name="arrow-right" />חזרה לחיפוש</button>}
           <Amount named key={`${sel.id}:${fromFoods ? '' : last[sel.id]?.id ?? ''}`} food={sel} init={fromFoods ? undefined : last[sel.id] && itemInit(last[sel.id] as Item)} onPick={(it) => add(`f:${sel.id}`, [it])} cta="הוסף" onAddUnit={unitSaver(ctx, sel, setSel)} />
         </div>
       ) : checking ? (
-        <LabelCheck food={checking} onSave={saveLabel} onEdit={(f) => setCreating(f)} />
+        <>
+          <LabelCheck food={checking} foods={ctx.foods} logged={[...month ?? [], ...added].filter((e) => e.date === date)} onSave={saveLabel} onUse={use} onEdit={(f) => setCreating(f)} />
+          {err && <p className="error" role="alert">{err}</p>}
+          {notMeal && <button className="link start" onClick={() => { setErr(''); setChecking(null); setPhotos(notMeal.files); setAsMeal(notMeal.note); setWriting(true); }}><Icon name="utensils" />זו ארוחה, לא תווית</button>}
+        </>
       ) : writing ? (
         <>
-          <TextOrPhoto ctx={ctx} files={photos} describe={describe} cta="הוסף" onAdd={async (items, shots) => {
+          <TextOrPhoto ctx={ctx} files={photos} describe={describe} asMeal={asMeal} cta="הוסף" onLabel={(f, file, from) => { stopWriting(); setErr(''); setChecking(f); setScanned(file); setNotMeal(from); }} onAdd={async (items, shots) => {
             const es = await add(`w:${Date.now()}`, items);
             if (es) shots.forEach((s) => void savePhoto(s, date, meal, es).then(onPhoto)); // a failure shows in the app's error banner
           }} />
@@ -272,14 +276,12 @@ export function AddDialog({ ctx, meal: meal0, date, fromFoods, left, onClose, on
       ) : (
         <>
           <input className="search" type="search" aria-label="חיפוש" placeholder="חיפוש מזון…" value={q} onChange={(e) => setQ(e.target.value)} />
-          {/* The other ways in, big and up front: a meal photo (camera or gallery), typing the meal, or a package's
-              nutrition label (the camera opens at once; the label becomes a food of your own, then you log it) */}
+          {/* The other ways in, big and up front: a photo (camera or gallery) of a meal or of a package's nutrition label,
+              told apart once it's read, or typing the meal */}
           {!q && <>
-            <PhotoPick camera="צילום" gallery="מהגלריה" className="btn big-choice" reading={labelShot} busyText="קורא את התווית…" multiple onFile={(f) => { setPhotos((cur) => [...cur, f].slice(0, MAX_PHOTOS)); setWriting(true); }}>
+            <PhotoPick camera="צילום" gallery="מהגלריה" className="btn big-choice" multiple onFile={(f) => { setPhotos((cur) => [...cur, f].slice(0, MAX_PHOTOS)); setWriting(true); }}>
               <button className="btn big-choice" onClick={() => setWriting(true)}><Icon name="pencil" />כתיבה</button>
-              <FileButton camera className="btn big-choice" onFile={readShot}><Icon name="tag" />תווית</FileButton>
             </PhotoPick>
-            {err && <p className="error" role="alert">{err}</p>}
           </>}
           <div className="usual">
             {q ? meals.map((m) => mealPick({ key: `m:${m.id}`, m, items: mealItems(ctx.foods, m) })) : fitting && leftNow ? (
@@ -420,22 +422,45 @@ const USUAL_MAX = 30; // single foods behind "עוד"; saved meals are all there
 
 // A nutrition label just read: the product's name and values to check against the package, then on to the amount.
 // "עריכה" opens the full form with everything filled in (vitamins, units), for what the label got wrong.
-function LabelCheck({ food, onSave, onEdit }: { food: Partial<Food>; onSave: (f: Partial<Food>) => void; onEdit: (f: Partial<Food>) => void }) {
+// Scanned before? The food it made then comes first, so nothing is kept twice. Same name with other values (a misread
+// scan, a new recipe): your own food can take the new ones, keeping its units; days already logged stay as they were.
+function LabelCheck({ food, foods, logged, onSave, onUse, onEdit }: { food: Partial<Food>; foods: Food[]; logged: Entry[]; onSave: (f: Partial<Food>) => void; onUse: (f: Food) => void; onEdit: (f: Partial<Food>) => void }) {
   const [name, setName] = useState(food.name ?? '');
   const why = useId();
-  const unit = json<Unit[]>(food.units, [])[0];
-  const per = food.servingG === 100 ? '100 גרם' : unit ? `${unit.n} אחת` : `${food.servingG} גרם`;
+  const units = json<Unit[]>(food.units, []);
+  const per = (f: Partial<Food>) => (f.servingG === 100 ? '100 גרם' : json<Unit[]>(f.units, [])[0] ? `${json<Unit[]>(f.units, [])[0].n} אחת` : `${f.servingG} גרם`);
+  const read = { ...food, name: name.trim() };
+  const have = sameFood(foods, read);
+  const same = have && sameValues(have, read);
+  const macros = !!(have?.kcal || food.kcal); // a supplement's are all zero: nothing to compare there
+  const eaten = have ? logged.filter((e) => e.foodId === have.id) : [];
+  const update = () => {
+    const old = json<Unit[]>(have!.units, []);
+    const printed = Object.fromEntries(Object.entries(read).filter(([, v]) => v != null)); // a mineral the label doesn't list stays
+    onSave({ ...have, ...printed, name: have!.name, units: JSON.stringify([...old, ...units.filter((u) => !old.some((o) => o.n === u.n))]) });
+  };
+  const canUpdate = have && !same && have.source !== 'moh' && have.servingG === food.servingG;
+  const save = <button className={have ? 'btn' : 'btn primary'} disabled={!read.name} aria-describedby={read.name ? undefined : why} onClick={() => onSave(read)}>{have ? 'שמירה כמזון חדש' : 'המשך'}</button>;
   return (
     <div className="form">
       <p className="muted small" role="status">נקרא מהתווית. כדאי לבדוק מול האריזה.</p>
       <label><span>שם המוצר</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
-      <p className="muted small">הערכים ל{per}:</p>
+      <p className="muted small">הערכים ל{per(food)}:</p>
       <NutLine n={food as Nut} />
+      {have && (
+        <section className="form" aria-label="כבר יש לך">
+          <p role="status"><strong>כבר יש לך ״{have.name}״</strong>{same ? ', עם אותם ערכים.' : macros ? `, עם ערכים אחרים ל${per(have)}:` : ', עם ויטמינים או מינרלים אחרים.'}</p>
+          {!same && macros && <NutLine n={have as Nut} />}
+          {eaten.length > 0 && <p>כבר רשום ביום הזה: {eaten.map((e) => `${placeOf([e])}, ${amountLabel(e)}`).join(' · ')}</p>}
+          <button className="btn primary" onClick={() => onUse(have)}>להשתמש בקיים</button>
+          {canUpdate && <button className="btn" onClick={update}>לעדכן את הקיים לערכים מהתווית</button>}
+        </section>
+      )}
       <div className="grid2">
         <button className="btn" onClick={() => onEdit({ ...food, name })}><Icon name="pencil" />עריכה</button>
-        <button className="btn primary" disabled={!name.trim()} aria-describedby={name.trim() ? undefined : why} onClick={() => onSave({ ...food, name: name.trim() })}>המשך</button>
+        {save}
       </div>
-      {!name.trim() && <Why id={why}>כתבו את שם המוצר כדי להמשיך</Why>}
+      {!read.name && <Why id={why}>כתבו את שם המוצר כדי {have ? 'לשמור כחדש' : 'להמשיך'}</Why>}
     </div>
   );
 }
@@ -499,9 +524,12 @@ function Thumb({ file, n, onRemove }: { file: File; n: number; onRemove: () => v
 // Photos, or words sent to "זיהוי חכם" (a restaurant dish the search doesn't know), go to the AI: it may ask a
 // question or two first, then matches each food to the database, or breaks a dish it lacks into ingredients.
 // `describe`: words from the search, read at once. `shots` are the photos the list came from, kept with the meal.
+// A photo of a nutrition label goes to `onLabel` as a food to check, with everything it was picked with. When the AI
+// took one for the other, a button on either side switches (`asMeal`: the note of photos to read as a meal at once).
+type Shots = { files: File[]; note: string };
 type Asking = { seen: Seen; said: string; files: File[] };
-function TextOrPhoto({ ctx, files = [], describe, cta, onAdd }: { ctx: Ctx; files?: File[]; describe?: string; cta: string; onAdd: (items: Item[], shots: File[]) => void }) {
-  const [text, setText] = useState(describe ?? '');
+function TextOrPhoto({ ctx, files = [], describe, asMeal, cta, onLabel, onAdd }: { ctx: Ctx; files?: File[]; describe?: string; asMeal: string | null; cta: string; onLabel: (f: Partial<Food>, file: File, from: Shots) => void; onAdd: (items: Item[], shots: File[]) => void }) {
+  const [text, setText] = useState(asMeal ?? describe ?? '');
   const [parsed, setParsed] = useState<Parsed[] | null>(null);
   const [busy, setBusy] = useState<{ file: File | null; text: string } | null>(null); // being read, with what to show
   const [ask, setAsk] = useState<Asking | null>(null);
@@ -513,19 +541,27 @@ function TextOrPhoto({ ctx, files = [], describe, cta, onAdd }: { ctx: Ctx; file
     setAsk(null); setBusy({ file: a.files[0] ?? null, text: 'מתאים למאגר המזון…' });
     try { setParsed(await matchMeal(ctx.foods, ctx.recent, a.seen, a.said, answers)); setShots(a.files); } finally { setBusy(null); }
   };
-  const read = async (fs: File[], said: string) => {
+  // A label that shows no product name takes the note as its name, to check like the rest.
+  const label = async (file: File, from: Shots) => {
+    setErr(''); setParsed(null); setBusy({ file, text: 'קורא את התווית…' });
+    try { const f = labelFood(await readLabel(file)); onLabel({ ...f, name: f.name || from.note.trim() }, file, from); }
+    catch (x: any) { setErr(x.message); } finally { setBusy(null); }
+  };
+  const read = async (fs: File[], said: string, isMeal = false) => {
     setErr(''); setPicked([]); setBusy({ file: fs[0] ?? null, text: fs.length ? 'מזהה מזונות בתמונה…' : 'מזהה את המנה…' });
     try {
-      const seen = await readMeal(fs, said);
-      if (seen.questions.length) setAsk({ seen, said, files: fs });
+      const seen = await readMeal(fs, said, isMeal);
+      if (seen.label != null) await label(fs[seen.label], { files: fs, note: said });
+      else if (seen.questions.length) setAsk({ seen, said, files: fs });
       else await match({ seen, said, files: fs }, []);
     } catch (x: any) { setErr(x.message); } finally { setBusy(null); }
   };
-  useEffect(() => { if (describe) void read([], describe); }, [describe]);
+  useEffect(() => { if (asMeal != null) void read(files, asMeal, true); else if (describe) void read([], describe); }, [describe, asMeal]);
   if (parsed)
     return (
       <>
         <ReviewList ctx={ctx} parsed={parsed} cta={cta} onAdd={(items) => onAdd(items, shots)} />
+        {shots.length > 0 && <button className="link start" onClick={() => label(shots[0], { files: shots, note: text })}><Icon name="tag" />זו תווית, לא ארוחה</button>}
       </>
     );
   if (ask) return <Questions questions={ask.seen.questions} onDone={(answers) => match(ask, answers)} />;
@@ -551,7 +587,7 @@ function TextOrPhoto({ ctx, files = [], describe, cta, onAdd }: { ctx: Ctx; file
             : <p className="muted small">{SMART}: למנה ממסעדה או משהו שהחיפוש לא מכיר. שואל אם צריך, ומפרק למרכיבים מה שאין במאגר.</p>}
         </>}
       </fieldset>
-      {err && <p className="error">{err}</p>}
+      {err && <p className="error" role="alert">{err}</p>}
     </div>
   );
 }

@@ -3,6 +3,8 @@
 // how much oil a typed salad had).
 // Then, with `mode: 'pick'`, it picks each item's database food from the closest ones the app found, or breaks a dish
 // the database lacks into ingredients. Calories always come from the app's database, never from the model.
+// A photo of a package's nutrition table, not a meal, comes back as `label` (that photo's index) and no items; the app
+// then sends it again, larger, with `mode: 'label'`. `meal: true` is the user saying it's a meal after all.
 // With `mode: 'label'` it instead reads a printed nutrition table (טבלת ערכים תזונתיים) into per-100 g values
 // for the new-food form, which the user checks before saving; a supplement's table comes back per tablet, with
 // its vitamins and minerals in `extra` under the names the app sends (`names`).
@@ -17,6 +19,7 @@ const MAX_PHOTOS = 4; // the app's limit too (MAX_PHOTOS in src/lib.ts)
 const UNITS = ['גרם', 'כף', 'כפית', 'כוס', 'ספל', 'יחידה', 'פרוסה', 'גביע', 'מנה', 'חופן', 'עלה'] as const;
 
 const Meal = z.object({
+  label: z.number().nullable().describe('Index (from 0) of the photo of a nutrition facts table, when the photos show a package rather than a meal; otherwise null'),
   items: z.array(z.object({
     name: z.string().describe('Short generic Hebrew food name, e.g. "ענבים", "יוגורט 3%", "חמאת בוטנים"'),
     qty: z.number().describe('How many of `unit`'),
@@ -54,6 +57,7 @@ const SYSTEM = `You look at a photo of a meal and list the foods in it for a Heb
 - The note is often dictated by voice: read a misheard or misspelled word as the food it most likely is in this meal (in a salad, a word that sounds like "מלפפון" is cucumber, not a pastry), and spoken amounts as amounts ("שתי כפות של עגבנייה" is 2 כף of עגבניה). Each food it names is one item, in the amount it says.
 - Ask a question only where neither the photo nor the note tells and the answer changes the item's calories by a quarter or more: creamy or clear soup, fried or grilled, with or without sauce, sugar or not, the size when nothing in the photo shows scale. Not for small differences.
 - A name that means clearly different dishes in Israel gets a question whose options are those dishes, unless the photo or the note settles it: "סלט עוף" is a deli salad with mayonnaise ("סלט עוף עם מיונז") or a green salad with chicken pieces ("סלט ירוק עם עוף"); "קפה עם חלב" is instant coffee ("נס קפה") or espresso with steamed milk ("הפוך"). Write \`about\` from what you know already; answers come later.
+- The user photographs a package's printed nutrition table (טבלת ערכים תזונתיים, "Supplement Facts") with the same button. When the photos are of a package and one is a close-up whose main subject is that table, set \`label\` to its index and return no items and no questions. When there is food on a plate, in a bowl or in the hand, or the table is small, partial or in the background, it is a meal: \`label\` is null.
 - If the photo shows no food, return an empty list.`;
 
 const PICK_SYSTEM = `You match each food of a meal to an entry of a Hebrew food database (the Israeli Ministry of Health's, and the user's own foods), for a food diary.
@@ -169,9 +173,9 @@ const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body)
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (!Deno.env.get('ANTHROPIC_API_KEY')) return reply({ error: 'זיהוי תמונות עוד לא הוגדר (חסר מפתח API בשרת).' });
-  let image: unknown, images: unknown, note: unknown, mode: string, names: unknown, items: unknown;
+  let image: unknown, images: unknown, note: unknown, mode: string, meal: unknown, names: unknown, items: unknown;
   try {
-    ({ image, images, note = '', mode = 'meal', names = [], items = [] } = await req.json());
+    ({ image, images, note = '', mode = 'meal', meal = false, names = [], items = [] } = await req.json());
   } catch {
     return reply({ error: 'בקשה לא תקינה' }, 400);
   }
@@ -198,10 +202,13 @@ Deno.serve(async (req) => {
         content: [
           ...shots.map((data) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: data as string } })),
           { type: 'text', text: note.trim() ? `${shots.length ? 'הערה' : 'בלי תמונה. מה שאכלתי'}: ${note.trim().slice(0, 500)}` : 'אין הערה.' },
+          ...(meal === true ? [{ type: 'text' as const, text: 'The user says this is a meal, not a label: `label` is null. List the food in the package, one serving if nothing shows the amount.' }] : []),
         ],
       }],
     });
     if (res.stop_reason === 'refusal' || !res.parsed_output) return reply({ error: 'לא הצלחתי לזהות מזונות. אפשר לכתוב את הארוחה במקום.' });
+    const label = res.parsed_output.label;
+    if (meal !== true && label != null && shots[label]) return reply({ items: [], questions: [], label });
     const keep = res.parsed_output.items.map((i) => !!i.name.trim() && i.qty > 0);
     const found = res.parsed_output.items.filter((_, k) => keep[k]);
     // a question points at its item by index, which dropping empty items shifts

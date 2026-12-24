@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { Food } from './db';
-import { GRAMS, candidatesFor, hasFat, isFFQ, kcalOff, matchFoods, parseLine, pickedParsed, matchMealWith, repeatOf, sameFood, searchFoods, splitAnd, unitFor, unitGuesser } from './search.ts';
+import { GRAMS, candidatesFor, hasFat, isFFQ, kcalOff, matchFoods, parseLine, pickedParsed, matchMealWith, repeatOf, sameFood, sameValues, searchFoods, splitAnd, unitFor, unitGuesser } from './search.ts';
 
 const moh: Food[] = JSON.parse(readFileSync(new URL('../public/foods/moh.json', import.meta.url), 'utf8'));
 const first = (q: string, foods = moh, recent: string[] = []) => searchFoods(foods, q, recent)[0]?.name ?? '';
@@ -206,6 +206,15 @@ test('a food you already have: same name, or your own with the same numbers; 20%
   assert.equal(sameFood(foods, { name: 'יוגורט מולר 25 חלבון', servingG: 100, kcal: 1, protein: 0, fat: 0, carbs: 0 })?.id, 'y25'); // the name alone
   assert.equal(sameFood(foods, { ...y25 }), undefined); // editing it isn't a duplicate of itself
   assert.equal(sameFood([own('v', 'ויטמין D', { source: 'user' })], { name: 'מגנזיום', servingG: 100, kcal: 0, protein: 0, fat: 0, carbs: 0 }), undefined); // two supplements, both zero
+  const multi = { servingG: 1, kcal: 0, protein: 0, fat: 0, carbs: 0, extra: { 'ויטמין D (מק״ג)': 25, 'אבץ (מ״ג)': 10 } };
+  const mine = [own('m', 'מולטי', { ...multi, source: 'user' })];
+  assert.equal(sameFood(mine, { ...multi, name: 'Multi' })?.id, 'm'); // the same tablet scanned again, by its vitamins
+  assert.equal(sameFood(mine, { ...multi, name: 'Multi', extra: { ...multi.extra, 'אבץ (מ״ג)': 15 } }), undefined);
+  // the owner's lupin jar, misread the first time: found by its name, with other values
+  const jar = own('l', 'תורמוס', { source: 'user', kcal: 100, fat: 0.5, carbs: 3.9, protein: 11 });
+  const read = { name: 'תורמוס', servingG: 100, kcal: 100, fat: 3.9, carbs: 0, protein: 11 };
+  assert.equal(sameFood([own('db', 'תורמוס', { source: 'moh' }), jar], read)?.id, 'l'); // your own before the database's
+  assert.equal(sameValues(jar, read), false);
 });
 
 test('the AI\'s picks: an offered food with its amount, a dish it lacks as ingredients, anything else the search\'s', () => {
