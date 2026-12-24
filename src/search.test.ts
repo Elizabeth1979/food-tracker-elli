@@ -190,6 +190,9 @@ test('calories that don\'t fit the macros: the owner\'s cottage cheese, its sodi
   const label = { kcal: 95, fat: 5, carbs: 1.5, protein: 11 }; // as printed: 4×11 + 4×1.5 + 9×5 = 95
   assert.equal(kcalOff(label), null);
   assert.equal(kcalOff({ ...label, kcal: 350 }), 95); // as the scan saved it
+  // the owner's lupin jar: the scan took fat (3.9) as carbs and saturated fat (0.5) as fat. Read right, its 13 g of fibre is no reason to ask
+  assert.equal(kcalOff({ kcal: 100, fat: 0.5, carbs: 3.9, protein: 11 }), 64);
+  assert.equal(kcalOff({ kcal: 100, fat: 3.9, carbs: 0, protein: 11 }), null);
   assert.equal(kcalOff({ kcal: 0, fat: 0, carbs: 0, protein: 0 }), null); // a vitamin
   assert.equal(kcalOff({ kcal: 8, fat: 0.1, carbs: 1.6, protein: 0.3 }), null); // a cucumber: small numbers, small gaps
 });

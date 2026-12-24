@@ -78,9 +78,15 @@ const Label = z.object({
     name: z.string().describe('One of the listed names, exactly; otherwise the Hebrew name with its unit in parentheses, e.g. "קואנזים Q10 (מ״ג)"'),
     amount: z.number().describe('The amount in the unit of `name`, converted when the label prints another unit'),
   })).describe('Every vitamin, mineral and other active ingredient on the label besides the fields above'),
+  // Copied line by line before the values below, and those in the order labels print them: asked for carbs first, the
+  // model once gave a lupin jar's fat (3.9) as carbs and its saturated fat (0.5) as fat.
+  rows: z.array(z.object({
+    line: z.string().describe('The line\'s printed name, e.g. "סך שומנים (גרם)", "חומצות שומן רוויות (גרם)"'),
+    value: z.string().describe('The value printed on that same line in the chosen column, e.g. "3.9", "<0.5"; "" when the line has none ("מתוכם:")'),
+  })).describe('The table\'s lines from energy to protein, top to bottom, one entry per printed line; no vitamins or minerals but sodium'),
   kcal: num('Energy in kcal (קלוריות), not kJ'),
-  carbs: num('Total carbohydrates (פחמימות) in g, not just the sugars line'),
-  fat: num('Total fat (שומנים) in g'),
+  fat: num('Total fat (סך שומנים) in g, not the saturated (רוויות) or trans line under it'),
+  carbs: num('Total carbohydrates (פחמימות) in g, not the sugars or fibre (סיבים) line; often 0'),
   protein: num('Protein (חלבונים) in g'),
   sodium: opt('Sodium (נתרן) in mg; if only salt in g is printed, salt × 400'),
   calcium: opt('Calcium (סידן) in mg'),
@@ -90,6 +96,7 @@ const Label = z.object({
 
 const LABEL_SYSTEM = `You read the nutrition facts table (טבלת ערכים תזונתיים) on an Israeli food package or dietary supplement (תוסף תזונה, "Supplement Facts"), for a Hebrew food diary.
 - Copy the numbers exactly as printed. Prefer the "ל-100 גרם" / "ל-100 מ״ל" column; use the per-serving column ("למנה", "לטבליה", "לכמוסה") only when there is no per-100 column. A supplement usually has only that column.
+- Fill \`rows\` first, then take each value from its own row. The photo may be tilted or the package round: follow each line across to its number. A line such as "מתוכם:" has no number, so don't let the numbers shift by a line.
 - A value printed as "פחות מ-0.5" or "<0.5" counts as 0. A supplement with no energy line has 0 kcal and 0 macros.
 - List in \`extra\` every other vitamin, mineral and active ingredient (omega-3, coenzyme Q10…), not sugars, fats or fibre. Name each one exactly as in this list when it is there, converting to its unit (vitamin D: 40 IU = 1 µg; vitamin A: 1 IU = 0.3 µg; vitamin E: 1 IU = 0.67 mg; mg = 1000 µg): {NAMES}
 - If the photo isn't a nutrition table, or it is too blurry to read it, set isLabel to false.`;

@@ -2,6 +2,16 @@
 
 What was done in each work session and what's next. Newest first.
 
+## 2026-12-24: a label's fat read as its carbs
+
+**Done:**
+- The owner's lupin jar (100 kcal, fat 3.9, saturated 0.5, carbs 0, fibre 13, protein 11) was read as carbs 3.9 and fat 0.5, and the app asked "לשמור בכל זאת?". The question was right, but it didn't say which numbers to check, so it looked like a mistake.
+- `meal-photo`, label mode: the AI now copies the table line by line (`rows`) before giving the values, and gives fat before carbs, as labels print them.
+- The question now shows the carbs, fat and protein that were read.
+- Tests: the jar's numbers in `search.test.ts` (misread asks, read right doesn't), the question's text in the screen test. The AI's reading itself has no automatic test (it needs the API key).
+
+**Next:** the owner scans the jar again to confirm it reads fat 3.9, carbs 0.
+
 ## 2026-12-23: "מה נכנס" suggests what's actually missing
 
 **Done:**
