@@ -186,7 +186,8 @@ const shrink = async (file: File, max = 1024) => (await shrunk(file, max)).toDat
 // Several photos of one meal (another angle, the drink) are read together, so a food two photos show counts once.
 export const MAX_PHOTOS = 4; // the meal-photo function's limit too
 // What's in a meal: from its photos (with the user's note), or with none from a description alone ("מרק תירס ממסעדת סושי").
-// `label`: which photo is a package's nutrition table instead, to read with `readLabel`; `isMeal` rules that out.
+// `label`: which photo is a package's nutrition table instead, to read with `readLabel` (then `items` are the foods
+// eaten with that product); `isMeal` rules that out.
 export async function readMeal(files: File[], note: string, isMeal = false): Promise<Seen & { label?: number }> {
   const images = await Promise.all(files.map((f) => shrink(f)));
   const { data, error } = await supabase.functions.invoke<Partial<Seen> & { label?: number; error?: string }>('meal-photo', { body: { images, note, meal: isMeal } });
