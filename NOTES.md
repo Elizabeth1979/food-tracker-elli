@@ -2,6 +2,15 @@
 
 What was done in each work session and what's next. Newest first.
 
+## 2026-12-24: one photo button, and a label scanned twice
+
+**Done:**
+- The owner kept missing the "תווית" button, since both are just a photo. It's gone: the meal call now also says whether a photo is a nutrition table (`label`), and the app then reads it, larger, with `mode: 'label'`. So a label costs one more small AI call, and now works from the gallery too. A link on either side switches a wrong guess.
+- She also forgets whether she already scanned a product. The check screen now finds the food she has (`sameFood`: same values, supplements by their vitamins, or same name) and offers "להשתמש בקיים" first; it says when it's already logged that day. Same name with other values (a misread scan): "לעדכן את הקיים". Before, it could only save twice or cancel. No database change.
+- Tests: `search.test.ts` and a screen test. Whether the AI tells a label from a meal has no automatic test (it needs the API key).
+
+**Next:** the owner scans a real label and a plate next to a package, to confirm both are told apart.
+
 ## 2026-12-24: a label's fat read as its carbs
 
 **Done:**

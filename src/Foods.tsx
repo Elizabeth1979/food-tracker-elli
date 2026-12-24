@@ -20,8 +20,9 @@ export const labelFood = (l: Label): Partial<Food> => ({
 
 // Saves a food of your own. A likely duplicate, or calories that don't fit the macros (a misread label), asks first;
 // null when the user goes back to fix it. The label photo the values were read from is kept with the food.
-export async function saveFood(foods: Food[], f: Partial<Food>, scan?: File | null): Promise<Food | null> {
-  const dup = sameFood(foods, f), est = kcalOff(f);
+// `known`: the duplicate was already shown and answered (LabelCheck).
+export async function saveFood(foods: Food[], f: Partial<Food>, scan?: File | null, known = false): Promise<Food | null> {
+  const dup = known ? undefined : sameFood(foods, f), est = kcalOff(f);
   const why = [dup && `כבר יש לך ״${dup.name}״.`, est != null && `${f.kcal} קלוריות לא מתאימות לפחמימות (${f.carbs} ג׳), לשומן (${f.fat} ג׳) ולחלבון (${f.protein} ג׳), שנותנים בערך ${est}. אולי אחד המספרים נקרא לא נכון: כדאי להשוות אותם לאריזה.`];
   if ((dup || est != null) && !(await confirmIt('לשמור בכל זאת?', 'שמור בכל זאת', why.filter(Boolean).join(' ')))) return null;
   const row = { ...f, source: 'user' }; // app edits win over the shipped food files
