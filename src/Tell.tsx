@@ -12,11 +12,12 @@ const MIC_ERRORS: Record<string, string> = {
   'not-allowed': 'אין לאפליקציה הרשאה למיקרופון. אפשר לאשר בהגדרות הדפדפן, או לכתוב כאן.',
   network: 'הדיבור לא זמין בלי חיבור לאינטרנט. אפשר לכתוב כאן.',
 };
+const IDLE = 'המיקרופון נכבה אחרי דקה של שקט. מה שאמרתם נשאר כאן.';
 const NOT_HEARD = 'לא שמעתי כלום. אפשר לנסות שוב, או לכתוב כאן.';
 
 // "מה אכלתי": say it and it's in the diary, for days when searching, measuring and checking a list is too much.
-// It listens as it opens, and a pause logs what was said, with no questions and no list to check: a usual amount is close
-// enough here. What it logged shows at once, each food removable. Fats nobody mentioned are only offered, as in the
+// It listens as it opens and waits through pauses (remembering takes time): nothing is searched or logged until the tap on
+// "סיימתי". Then no questions and no list to check: a usual amount is close enough here. What it logged shows at once, each food removable. Fats nobody mentioned are only offered, as in the
 // review list. For exact amounts there's ＋, or a tap on the entry in the diary.
 export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onClose }: { ctx: Ctx; date: string; logged: Entry[]; onAdded: (e: Entry[]) => void; onRemoved: (e: Entry[]) => void; onClose: () => void }) {
   const [text, setText] = useState('');
@@ -54,10 +55,14 @@ export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onClose }: {
     } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
   };
   const start = () => {
-    setTold(false); setErr(''); setText(''); setListening(true); setMicOn(false);
-    mic.current = listen(() => setMicOn(true), setText, (said, error) => {
+    setTold(false); setErr(''); setListening(true); setMicOn(false);
+    const kept = text.trim(); // going on after a stop adds to what's there
+    const all = (said: string) => `${kept} ${said}`.trim();
+    mic.current = listen(() => setMicOn(true), (said) => setText(all(said)), (said, why) => {
       setListening(false);
-      if (said) void send(said); else setErr(MIC_ERRORS[error ?? ''] ?? NOT_HEARD);
+      setText(all(said));
+      if (why === 'finished' && all(said)) void send(all(said));
+      else setErr(MIC_ERRORS[why] ?? (all(said) ? IDLE : NOT_HEARD));
     });
   };
   useEffect(() => {
@@ -100,7 +105,7 @@ export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onClose }: {
     <Modal title="מה אכלתי" onClose={onClose}>
       <div className="form">
         <div role="status" className={listening ? 'listening' : undefined}>
-          {listening ? <><span className={micOn ? 'mic on' : 'mic'}><Icon name="mic" /></span><strong>{micOn ? 'מקשיב… ספרו מה אכלתם' : 'מפעיל את המיקרופון…'}</strong></>
+          {listening ? <><span className={micOn ? 'mic on' : 'mic'}><Icon name="mic" /></span><strong>{micOn ? 'מקשיב… ספרו מה אכלתם' : 'מפעיל את המיקרופון…'}</strong><span className="muted small">אפשר לעצור ולחשוב, זה יחכה לכם.</span></>
             : !busy && 'אפשר לספר חופשי, גם בלי כמויות.'}
         </div>
         {busy && <Reading file={null} text="מחפש ורושם ביומן…" />}
@@ -109,10 +114,10 @@ export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onClose }: {
           <textarea rows={3} maxLength={500} value={text} readOnly={busy} onChange={(e) => type(e.target.value)} placeholder="סלט עם קופסת טונה, ועוגת שוקולד עם סוכריות" autoFocus={!canListen()} />
         </label>
         {err && <p className="error" role="alert">{err}</p>}
-        {listening ? <button className="btn primary" onClick={() => mic.current?.finish()}><Icon name="check" />סיימתי לדבר</button> : !busy && <>
+        {listening ? <button className="btn primary" onClick={() => mic.current?.finish()}><Icon name="check" />סיימתי, לרשום ביומן</button> : !busy && <>
           <button className="btn primary" disabled={empty} aria-describedby={empty ? why : undefined} onClick={() => send(text)}>לרשום ביומן</button>
           {empty && <Why id={why}>ספרו או כתבו מה אכלתם</Why>}
-          {canListen() && <button className="btn" onClick={start}><Icon name="mic" />לדבר</button>}
+          {canListen() && <button className="btn" onClick={start}><Icon name="mic" />{empty ? 'לדבר' : 'להמשיך לדבר'}</button>}
         </>}
       </div>
     </Modal>

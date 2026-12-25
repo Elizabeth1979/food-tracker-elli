@@ -4,7 +4,7 @@ type Heard = { results: ArrayLike<ArrayLike<{ transcript: string }>> };
 type Recognition = {
   lang: string; interimResults: boolean;
   onstart: (() => void) | null; onresult: ((e: Heard) => void) | null; onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null;
-  start(): void; abort(): void;
+  start(): void; stop(): void; abort(): void;
 };
 type Maker = new () => Recognition;
 const maker = () => {
@@ -13,26 +13,48 @@ const maker = () => {
 };
 export const canListen = () => !!maker();
 
-const START_MS = 10_000; // nothing heard at all
-const PAUSE_MS = 3_000; // quiet after words; iPhones sometimes never say that they stopped
-// Listens until a pause. `onStart`: the microphone is really on (the first time, the browser asks for permission before). `onText` gets the words so far; `onDone` is called once, with the error's code if there was one.
-export function listen(onStart: () => void, onText: (text: string) => void, onDone: (text: string, error?: string) => void) {
-  const rec = new (maker()!)();
-  let text = '', timer = 0, over = false;
-  const cancel = () => { over = true; clearTimeout(timer); rec.abort(); };
-  const finish = (error?: string) => { if (over) return; cancel(); onDone(text, error); };
-  const wait = (ms: number) => { clearTimeout(timer); timer = window.setTimeout(finish, ms); };
-  rec.lang = 'he-IL';
-  rec.interimResults = true;
-  rec.onstart = () => { if (over) return; onStart(); wait(START_MS); };
-  rec.onresult = (e) => {
-    if (over) return;
-    text = Array.from(e.results, (r) => r[0].transcript.trim()).join(' ').trim();
-    onText(text);
-    wait(PAUSE_MS);
+const IDLE_MS = 60_000; // quiet this long: the microphone is turned off
+const AGAIN_MS = 200; // before listening again after the browser stopped by itself
+const LAST_WORDS_MS = 1_500; // how long "finished" waits for the last words to come back
+// Why it stopped: the user finished, a minute of quiet, or an error's code.
+export type Stopped = 'finished' | 'idle' | (string & {});
+// Listens until told to finish. The browser stops by itself at every pause, so it's started again each time: a pause is
+// for remembering, not the end. `onStart`: the microphone is really on (the first time, the browser asks for permission
+// before). `onText` gets the words so far, `onDone` is called once.
+export function listen(onStart: () => void, onText: (text: string) => void, onDone: (text: string, why: Stopped) => void) {
+  let rec: Recognition | null = null;
+  let before = '', now = ''; // words from before the last pause, and since
+  let idle = 0, next = 0, over = false, finishing = false;
+  const words = () => `${before} ${now}`.trim();
+  const cancel = () => { over = true; clearTimeout(idle); clearTimeout(next); rec?.abort(); };
+  const done = (why: Stopped) => { if (over) return; cancel(); onDone(words(), why); };
+  const awake = () => { clearTimeout(idle); idle = window.setTimeout(() => done('idle'), IDLE_MS); };
+  const start = () => {
+    const r = rec = new (maker()!)();
+    r.lang = 'he-IL';
+    r.interimResults = true;
+    r.onstart = () => { if (over) return; onStart(); if (!idle) awake(); };
+    r.onresult = (e) => {
+      if (over) return;
+      now = Array.from(e.results, (x) => x[0].transcript.trim()).join(' ').trim();
+      onText(words());
+      awake();
+    };
+    r.onerror = (e) => { if (e.error !== 'no-speech') done(e.error); }; // nothing said yet: onend starts it again
+    r.onend = () => {
+      if (over) return;
+      rec = null; before = words(); now = '';
+      if (finishing) done('finished'); else next = window.setTimeout(start, AGAIN_MS);
+    };
+    try { r.start(); } catch { queueMicrotask(() => done('start')); }
   };
-  rec.onerror = (e) => finish(e.error);
-  rec.onend = () => finish();
-  try { rec.start(); } catch { queueMicrotask(() => finish('start')); }
-  return { finish: () => finish(), cancel };
+  const finish = () => {
+    if (over || finishing) return;
+    finishing = true;
+    if (!rec) return done('finished'); // between two listens
+    next = window.setTimeout(() => done('finished'), LAST_WORDS_MS);
+    rec.stop();
+  };
+  start();
+  return { finish, cancel };
 }

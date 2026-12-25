@@ -304,34 +304,47 @@ test('a name that means two dishes asks which, and the answer decides it; a type
   }
 });
 
-// A stand-in for the browser's speech recognition: headless Chromium has no microphone. `said` null: nothing heard.
-const speak = (said) => page.evaluate((said) => {
+// A stand-in for the browser's speech recognition: headless Chromium has no microphone. Like Android's, it stops by
+// itself after each thing said; `said` are those, one per listen, and then there's only quiet.
+const speak = (...said) => page.evaluate((said) => {
   window.SpeechRecognition = class {
     start() {
       setTimeout(() => this.onstart(), 200);
       setTimeout(() => {
-        if (said) this.onresult({ results: [[{ transcript: said }]] }); else this.onerror({ error: 'no-speech' });
+        const words = said.shift();
+        if (words) this.onresult({ results: [[{ transcript: words }]] }); else this.onerror({ error: 'no-speech' });
         this.onend();
-      }, 1000);
+      }, 700);
     }
+    stop() { this.onend(); }
     abort() {}
   };
 }, said);
+const finishTalking = () => button('סיימתי, לרשום ביומן', dialog()).tap();
 
 // The owner, on ADHD: no searching, no photos, no measuring. Say it, and it's in the diary.
-test('say what you ate and it\'s logged, with no questions and no list to check', async () => {
+test('say what you ate, tap once, and it\'s logged, with no questions and no list to check', async () => {
   const snacks = 'נשנושים ואחר';
-  const tell = async (said) => { await speak(said); await button('מה אכלתי').tap(); };
+  const tell = async (...said) => { await speak(...said); await button('מה אכלתי').tap(); };
   await at('22:00');
   const before = await entries(snacks).count();
-  await tell('אכלתי סלט ירקות');
+  await tell('אכלתי', 'סלט ירקות');
   // it listens as it opens, and shows it: the owner heard nothing back and saw no sign that anyone was listening
   const moving = () => dialog().getByRole('status').evaluate((s) => s.getAnimations({ subtree: true }).length > 0);
   await dialog().getByRole('status').filter({ hasText: 'מפעיל את המיקרופון' }).waitFor();
   assert.equal(await moving(), false, 'no sign of listening before the microphone is on');
   await dialog().getByRole('status').filter({ hasText: 'מקשיב' }).waitFor();
   assert.equal(await moving(), true, 'the microphone moves while it listens');
-  await dialog().getByRole('status').filter({ hasText: 'נרשם ביומן' }).waitFor(); // one tap and the words, nothing else
+  // the owner's bug: stopping to remember what was eaten sent the half sentence off. A pause keeps listening, and
+  // nothing is logged until "סיימתי"
+  const box = dialog().getByRole('textbox', { name: 'מה אכלתי' });
+  await page.waitForFunction(() => document.querySelector('dialog textarea')?.value === 'אכלתי סלט ירקות');
+  await page.waitForTimeout(2000); // quiet, over more than one restart
+  assert.equal(await box.inputValue(), 'אכלתי סלט ירקות');
+  await dialog().getByRole('status').filter({ hasText: 'מקשיב' }).waitFor();
+  assert.equal(await entries(snacks).count(), before);
+  await finishTalking();
+  await dialog().getByRole('status').filter({ hasText: 'נרשם ביומן' }).waitFor();
   assert.equal(await entries(snacks).count(), before + 1);
   // the oil nobody mentioned isn't logged, only offered
   await dialog().getByRole('button', { name: /^שמן זית/ }).tap();
@@ -339,6 +352,8 @@ test('say what you ate and it\'s logged, with no questions and no list to check'
   // something else, said next; what was logged can be taken out right there
   await speak('מרק תירס');
   await button('אכלתי עוד משהו', dialog()).tap();
+  await page.waitForFunction(() => document.querySelector('dialog textarea')?.value === 'מרק תירס');
+  await finishTalking();
   const soup = button('הסר: מרק תירס', dialog());
   await soup.waitFor();
   assert.equal(await entries(snacks).count(), before + 3);
@@ -349,7 +364,8 @@ test('say what you ate and it\'s logged, with no questions and no list to check'
   await button('סיום', dialog()).tap();
   await dialog().waitFor({ state: 'detached' });
   // nothing heard: it says so, and typing does the same job
-  await tell(null);
+  await tell();
+  await finishTalking();
   await dialog().getByRole('alert').filter({ hasText: 'לא שמעתי' }).waitFor();
   await dialog().getByRole('textbox', { name: 'מה אכלתי' }).fill('מרק תירס');
   await button('לרשום ביומן', dialog()).tap();
