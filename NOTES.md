@@ -2,6 +2,11 @@
 
 What was done in each work session and what's next. Newest first.
 
+## 2026-12-25: change an amount right after saying it
+
+**Done:**
+- The owner couldn't change the amounts in "מה אכלתי" after it logged them. Now a tap on a food there opens the diary's own window (amount, meal, delete), and the list updates. It's optional, so the flow has no extra step. The screen test covers it.
+
 ## 2026-12-25: one unknown word no longer fails the whole meal
 
 **Done:**

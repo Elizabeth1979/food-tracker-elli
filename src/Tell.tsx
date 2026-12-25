@@ -17,16 +17,18 @@ const NOT_HEARD = 'לא שמעתי כלום. אפשר לנסות שוב, או ל
 
 // "מה אכלתי": say it and it's in the diary, for days when searching, measuring and checking a list is too much.
 // It listens as it opens and waits through pauses (remembering takes time): nothing is searched or logged until the tap on
-// "סיימתי". Then no questions and no list to check: a usual amount is close enough here. What it logged shows at once, each food removable. Fats nobody mentioned are only offered, as in the
-// review list. For exact amounts there's ＋, or a tap on the entry in the diary.
-export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onClose }: { ctx: Ctx; date: string; logged: Entry[]; onAdded: (e: Entry[]) => void; onRemoved: (e: Entry[]) => void; onClose: () => void }) {
+// "סיימתי". Then no questions and no list to check: a usual amount is close enough here. What it logged shows at once, each food removable and a tap away from its
+// amount (the diary's own window). Fats nobody mentioned are only offered, as in the
+// review list. For exact amounts there's also ＋.
+export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onEdit, onClose }: { ctx: Ctx; date: string; logged: Entry[]; onAdded: (e: Entry[]) => void; onRemoved: (e: Entry[]) => void; onEdit: (e: Entry) => void; onClose: () => void }) {
   const [text, setText] = useState('');
   const [listening, setListening] = useState(false);
   const [micOn, setMicOn] = useState(false); // "listening" is shown only once the microphone really is
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [note, setNote] = useState('');
-  const [added, setAdded] = useState<Entry[]>([]);
+  const [ids, setIds] = useState<string[]>([]);
+  const added = logged.filter((e) => ids.includes(e.id)); // from the diary, so a change or a delete there shows here
   const [offers, setOffers] = useState<Row[]>([]);
   const [missing, setMissing] = useState<string[]>([]);
   const [told, setTold] = useState(false); // showing what was logged
@@ -38,7 +40,7 @@ export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onClose }: {
     ctx.addRecent(items.flatMap((i) => (i.foodId ? [i.foodId] : [])));
     const es = await addEntries(date, mealNow(), items);
     onAdded(es);
-    setAdded((cur) => [...cur, ...es]);
+    setIds((cur) => [...cur, ...es.map((e) => e.id)]);
   };
   const send = async (said: string) => {
     setErr(''); setNote(''); setBusy(true);
@@ -75,7 +77,6 @@ export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onClose }: {
   const again = () => (canListen() ? start() : setTold(false));
   const remove = async (e: Entry) => {
     await client.models.Entry.delete({ id: e.id });
-    setAdded((cur) => cur.filter((x) => x.id !== e.id));
     onRemoved([e]);
   };
   const accept = async (r: Row) => { setOffers((cur) => cur.filter((x) => x !== r)); await log([rowItem(r)]); };
@@ -87,8 +88,8 @@ export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onClose }: {
           <p role="status">{added.length ? <><strong>נרשם ביומן</strong> · בערך {sum(added).kcal} קק״ל</> : 'הכול הוסר מהיומן'}</p>
           <ul className="list" aria-label="מה שנרשם">
             {added.map((e) => (
-              <li key={e.id} className="row static">
-                <div className="grow">{e.name}<small className="muted">{amountLabel(e)}</small></div>
+              <li key={e.id} className="row pick static">
+                <button className="grow" onClick={() => onEdit(e)}><span className="grow"><span className="sr-only">שינוי כמות: </span>{e.name}<small className="muted">{amountLabel(e)}</small></span><Icon name="pencil" /></button>
                 <b>{e.kcal}<span className="sr-only"> קק״ל</span></b>
                 <button className="icon del" aria-label={`הסר: ${e.name}`} onClick={() => remove(e)}><Icon name="x" /></button>
               </li>
