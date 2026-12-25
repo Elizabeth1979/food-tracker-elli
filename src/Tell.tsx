@@ -25,6 +25,7 @@ export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onClose }: {
   const [micOn, setMicOn] = useState(false); // "listening" is shown only once the microphone really is
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [note, setNote] = useState('');
   const [added, setAdded] = useState<Entry[]>([]);
   const [offers, setOffers] = useState<Row[]>([]);
   const [missing, setMissing] = useState<string[]>([]);
@@ -40,14 +41,14 @@ export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onClose }: {
     setAdded((cur) => [...cur, ...es]);
   };
   const send = async (said: string) => {
-    setErr(''); setBusy(true);
+    setErr(''); setNote(''); setBusy(true);
     try {
       const seen = await readMeal([], said);
       const rows = rowsFor(ctx, await matchMeal(ctx.foods, ctx.recent, seen, said, []));
       if (!open.current) return;
       const items = itemsOf(rows);
       if (!items.length) return setErr('לא מצאתי אוכל במה שנאמר. אפשר לתקן את הטקסט ולנסות שוב.');
-      if (!(await confirmAgain(logged, items))) return;
+      if (!(await confirmAgain(logged, items))) return setNote('לא נרשם שוב. מה שרשמתם קודם נשאר ביומן.');
       await log(items);
       setOffers(offersOf(rows));
       setMissing(rows.flatMap((r) => (r.food || r.offer ? [] : [r.p.query])));
@@ -55,7 +56,7 @@ export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onClose }: {
     } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
   };
   const start = () => {
-    setTold(false); setErr(''); setListening(true); setMicOn(false);
+    setTold(false); setErr(''); setNote(''); setListening(true); setMicOn(false);
     const kept = text.trim(); // going on after a stop adds to what's there
     const all = (said: string) => `${kept} ${said}`.trim();
     mic.current = listen(() => setMicOn(true), (said) => setText(all(said)), (said, why) => {
@@ -106,7 +107,7 @@ export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onClose }: {
       <div className="form">
         <div role="status" className={listening ? 'listening' : undefined}>
           {listening ? <><span className={micOn ? 'mic on' : 'mic'}><Icon name="mic" /></span><strong>{micOn ? 'מקשיב… ספרו מה אכלתם' : 'מפעיל את המיקרופון…'}</strong><span className="muted small">אפשר לעצור ולחשוב, זה יחכה לכם.</span></>
-            : !busy && 'אפשר לספר חופשי, גם בלי כמויות.'}
+            : !busy && (note || 'אפשר לספר חופשי, גם בלי כמויות.')}
         </div>
         {busy && <Reading file={null} text="מחפש ורושם ביומן…" />}
         <label>

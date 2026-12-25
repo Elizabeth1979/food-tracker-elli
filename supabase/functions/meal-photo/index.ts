@@ -12,11 +12,15 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@0.129.0';
 import { zodOutputFormat } from 'npm:@anthropic-ai/sdk@0.129.0/helpers/zod';
 import { z } from 'npm:zod@4.6.5';
+import { knownUnits, UNITS } from './units.ts';
 
 const MODEL = Deno.env.get('MEAL_PHOTO_MODEL') ?? 'claude-haiku-5-5';
 const MAX_PHOTOS = 4; // the app's limit too (MAX_PHOTOS in src/lib.ts)
-// The unit words the app's parser and food database understand.
-const UNITS = ['גרם', 'כף', 'כפית', 'כוס', 'ספל', 'יחידה', 'פרוסה', 'גביע', 'מנה', 'חופן', 'עלה'] as const;
+// The answer format for `items` with amounts: a unit outside UNITS is corrected before the answer is checked.
+function withKnownUnits<T extends z.ZodType>(schema: T) {
+  const format = zodOutputFormat(schema);
+  return { ...format, parse: (text: string) => format.parse(JSON.stringify(knownUnits(JSON.parse(text)))) };
+}
 
 const Meal = z.object({
   label: z.number().nullable().describe('Index (from 0) of the photo of a nutrition facts table, when the photos show a package rather than a meal; otherwise null'),
@@ -156,7 +160,7 @@ async function pick(note: string, items: unknown) {
   const res = await new Anthropic().messages.parse({
     model: MODEL,
     max_tokens: 4000,
-    output_config: { effort: 'low', format: zodOutputFormat(Picks) },
+    output_config: { effort: 'low', format: withKnownUnits(Picks) },
     system: PICK_SYSTEM,
     messages: [{ role: 'user', content: `${note.trim() ? `הערה: ${note.trim().slice(0, 500)}` : 'אין הערה.'}\n\n${list.join('\n\n')}` }],
   });
@@ -195,7 +199,7 @@ Deno.serve(async (req) => {
     const res = await new Anthropic().messages.parse({
       model: MODEL,
       max_tokens: 4000,
-      output_config: { effort: 'low', format: zodOutputFormat(Meal) },
+      output_config: { effort: 'low', format: withKnownUnits(Meal) },
       system: SYSTEM,
       messages: [{
         role: 'user',
@@ -218,6 +222,6 @@ Deno.serve(async (req) => {
   } catch (e) {
     console.error(e);
     const status = e instanceof Anthropic.APIError ? e.status : undefined;
-    return reply({ error: status === 401 ? 'מפתח ה־API בשרת לא תקין.' : status === 429 ? 'יותר מדי בקשות, נסו שוב בעוד רגע.' : mode === 'label' ? 'קריאת הטבלה נכשלה. נסו שוב או מלאו את הערכים ידנית.' : 'זיהוי התמונה נכשל. נסו שוב או כתבו את הארוחה.' });
+    return reply({ error: status === 401 ? 'מפתח ה־API בשרת לא תקין.' : status === 429 ? 'יותר מדי בקשות, נסו שוב בעוד רגע.' : mode === 'label' ? 'קריאת הטבלה נכשלה. נסו שוב או מלאו את הערכים ידנית.' : shots.length ? 'זיהוי התמונה נכשל. נסו שוב או כתבו את הארוחה.' : 'החיפוש נכשל. הטקסט נשאר כאן, אפשר לנסות שוב.' });
   }
 });
