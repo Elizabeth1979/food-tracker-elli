@@ -2,6 +2,14 @@
 
 What was done in each work session and what's next. Newest first.
 
+## 2026-12-25: one unknown word no longer fails the whole meal
+
+**Done:**
+- The owner said "קורנפלקס עם חלב וכף סוכר פעמיים" and got "זיהוי התמונה נכשל", with no photo; it worked on other tries. The logs: the AI gave the milk a unit that isn't on our list, and the whole answer was refused. Now that food is counted by its weight (`units.ts`, for meals and for picking foods). It could happen with photos too.
+- A failure on words now says the search failed, not the photo.
+- "ביטול" on "כבר רשמת…" now says it wasn't logged again.
+- Tests: `src/units.test.ts` replays that answer (the milk's exact unit isn't in the logs, so it's a guess); the screen test covers the cancel.
+
 ## 2026-12-25: "מה אכלתי" waits while you remember
 
 **Done:**

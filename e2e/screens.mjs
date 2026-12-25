@@ -349,9 +349,18 @@ test('say what you ate, tap once, and it\'s logged, with no questions and no lis
   // the oil nobody mentioned isn't logged, only offered
   await dialog().getByRole('button', { name: /^שמן זית/ }).tap();
   await page.waitForFunction((n) => document.querySelectorAll('[aria-label="נשנושים ואחר"] [aria-label^="מחק: "]').length === n, before + 2);
+  // the same again: it asks, and "no" says what happened instead of just going back
+  await speak('סלט ירקות');
+  await button('אכלתי עוד משהו', dialog()).tap();
+  await page.waitForFunction(() => document.querySelector('dialog textarea')?.value === 'סלט ירקות');
+  await finishTalking();
+  await button('ביטול', asked(/^כבר רשמת/)).tap();
+  await dialog().getByRole('status').filter({ hasText: 'לא נרשם שוב' }).waitFor();
+  assert.equal(await entries(snacks).count(), before + 2);
   // something else, said next; what was logged can be taken out right there
   await speak('מרק תירס');
-  await button('אכלתי עוד משהו', dialog()).tap();
+  await box.fill('');
+  await button('לדבר', dialog()).tap();
   await page.waitForFunction(() => document.querySelector('dialog textarea')?.value === 'מרק תירס');
   await finishTalking();
   const soup = button('הסר: מרק תירס', dialog());
