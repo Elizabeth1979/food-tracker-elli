@@ -2,6 +2,15 @@
 
 What was done in each work session and what's next. Newest first.
 
+## 2026-12-25: "מה אכלתי" waits while you remember
+
+**Done:**
+- The owner stopped to remember what was eaten, and the app took the pause for the end and searched, without any approval. Now it keeps listening through pauses and does nothing until "סיימתי, לרשום ביומן". Android's recognition stops itself at each pause, so `src/speech.ts` starts it again and joins the words.
+- After a minute of quiet the microphone turns off; the words stay, and "להמשיך לדבר" adds to them.
+- Test: the screen test talks in two parts with quiet after them, and nothing is logged before the tap.
+
+**Next:** some Android phones may beep each time listening starts again; if that's annoying, look for another way.
+
 ## 2026-12-25: "מה אכלתי" shows that it's listening
 
 **Done:**
