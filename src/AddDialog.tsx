@@ -99,6 +99,12 @@ export const unitSaver = (ctx: Ctx, f: Food, then?: (f: Food) => void) => async 
   then?.(nf);
 };
 
+// False when the same food was logged in the last half hour and the user chose not to add it again.
+export async function confirmAgain(logged: Entry[], items: Item[]) {
+  const again = repeatOf(logged, items.filter((i) => !isWater(i)));
+  return !again || confirmIt(`כבר רשמת ״${head(again.name)}״ ${again.min ? `לפני ${again.min} דק׳` : 'הרגע'}`, 'הוסף שוב', 'להוסיף שוב?', false);
+}
+
 // What you usually have: saved meals and single foods, with the last amount of each, from the past month.
 // `added` (this visit's additions) count as the latest, so a row added at another amount shows that amount.
 // Shared by the ＋ window and the day's quick-add row. `days` looks further back for last amounts (what fits in what's
@@ -201,8 +207,7 @@ export function AddDialog({ ctx, meal: meal0, date, fromFoods, left, onClose, on
 
   // Returns false when the user chose not to add it again (the same food logged in the last half hour).
   const add = async (key: string, items: Item[]) => {
-    const again = repeatOf([...month ?? [], ...added].filter((e) => e.date === date), items.filter((i) => !isWater(i)));
-    if (again && !(await confirmIt(`כבר רשמת ״${head(again.name)}״ ${again.min ? `לפני ${again.min} דק׳` : 'הרגע'}`, 'הוסף שוב', 'להוסיף שוב?', false))) return null;
+    if (!(await confirmAgain([...month ?? [], ...added].filter((e) => e.date === date), items))) return null;
     setBusy(true);
     let es: Entry[];
     try {

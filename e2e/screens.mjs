@@ -304,6 +304,57 @@ test('a name that means two dishes asks which, and the answer decides it; a type
   }
 });
 
+// A stand-in for the browser's speech recognition: headless Chromium has no microphone. `said` null: nothing heard.
+const speak = (said) => page.evaluate((said) => {
+  window.SpeechRecognition = class {
+    start() {
+      setTimeout(() => {
+        if (said) this.onresult({ results: [[{ transcript: said }]] }); else this.onerror({ error: 'no-speech' });
+        this.onend();
+      }, 300);
+    }
+    abort() {}
+  };
+}, said);
+
+// The owner, on ADHD: no searching, no photos, no measuring. Say it, and it's in the diary.
+test('say what you ate and it\'s logged, with no questions and no list to check', async () => {
+  const snacks = 'נשנושים ואחר';
+  const tell = async (said) => { await speak(said); await button('מה אכלתי').tap(); };
+  await at('22:00');
+  const before = await entries(snacks).count();
+  await tell('אכלתי סלט ירקות');
+  await dialog().getByRole('status').filter({ hasText: 'מקשיב' }).waitFor(); // it listens as it opens
+  await dialog().getByRole('status').filter({ hasText: 'נרשם ביומן' }).waitFor(); // one tap and the words, nothing else
+  assert.equal(await entries(snacks).count(), before + 1);
+  // the oil nobody mentioned isn't logged, only offered
+  await dialog().getByRole('button', { name: /^שמן זית/ }).tap();
+  await page.waitForFunction((n) => document.querySelectorAll('[aria-label="נשנושים ואחר"] [aria-label^="מחק: "]').length === n, before + 2);
+  // something else, said next; what was logged can be taken out right there
+  await speak('מרק תירס');
+  await button('אכלתי עוד משהו', dialog()).tap();
+  const soup = button('הסר: מרק תירס', dialog());
+  await soup.waitFor();
+  assert.equal(await entries(snacks).count(), before + 3);
+  await soup.tap();
+  await soup.waitFor({ state: 'detached' });
+  assert.equal(await entries(snacks).count(), before + 2);
+  for (const b of [1, 0]) { await dialog().getByRole('button', { name: /^הסר: / }).nth(b).tap(); await page.waitForFunction((n) => document.querySelectorAll('[aria-label="נשנושים ואחר"] [aria-label^="מחק: "]').length === n, before + b); }
+  await button('סיום', dialog()).tap();
+  await dialog().waitFor({ state: 'detached' });
+  // nothing heard: it says so, and typing does the same job
+  await tell(null);
+  await dialog().getByRole('alert').filter({ hasText: 'לא שמעתי' }).waitFor();
+  await dialog().getByRole('textbox', { name: 'מה אכלתי' }).fill('מרק תירס');
+  await button('לרשום ביומן', dialog()).tap();
+  await soup.tap();
+  await soup.waitFor({ state: 'detached' });
+  await button('סיום', dialog()).tap();
+  await dialog().waitFor({ state: 'detached' });
+  assert.equal(await entries(snacks).count(), before);
+  await at('13:00');
+});
+
 test('the owner\'s spaghetti bolognese: plain spaghetti, and no olive oil guess when the sauce has it', async () => {
   await openAdd();
   await dialog().getByRole('searchbox', { name: 'חיפוש' }).fill('ספגטי בולונז');

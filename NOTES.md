@@ -2,6 +2,17 @@
 
 What was done in each work session and what's next. Newest first.
 
+## 2026-12-25: "מה אכלתי": say it, and it's logged
+
+**Done:**
+- The owner, who has ADHD: no searching, no photos, no measuring; just say "a salad with a can of tuna" and have it logged, more or less. Careful logging had to stay for those who want it.
+- New main button on the diary. It listens as it opens; a pause sends the words to the same AI as "זיהוי חכם", skips its questions and the review list, logs at once and shows what was logged (✕ removes a food, "אכלתי עוד משהו" listens again). Typing works too. The same food within half an hour still asks. ＋ is unchanged.
+- Oil or sauce nobody mentioned is offered, not logged, as in the review list. So a dressed salad is undercounted unless the offer is tapped.
+- `Permissions-Policy` now allows the microphone for the app itself. No database or Edge Function change.
+- Tests: a screen test with a stand-in for the speech recognition. The real microphone, Hebrew recognition and the real AI's answers weren't tested.
+
+**Next:** the owner tries it on the phone. If it cuts off during a pause to think, wait longer before sending.
+
 ## 2026-12-24: a label photo no longer drops the rest of the meal
 
 **Done:**
