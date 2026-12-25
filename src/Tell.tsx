@@ -1,0 +1,116 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import type { Ctx } from './App';
+import { addEntries, amountLabel, client, itemFor, matchMeal, mealNow, readMeal, sum, type Entry, type Item } from './lib';
+import { confirmAgain } from './AddDialog';
+import { itemsOf, offersOf, rowsFor, type Row } from './Review';
+import { Modal, Reading, Why } from './ui';
+import { Icon } from './icons';
+import { canListen, listen } from './speech';
+
+const rowItem = (r: Row) => itemFor(r.food!, Number(r.qty) || 0, r.unit);
+const MIC_ERRORS: Record<string, string> = {
+  'not-allowed': 'אין לאפליקציה הרשאה למיקרופון. אפשר לאשר בהגדרות הדפדפן, או לכתוב כאן.',
+  network: 'הדיבור לא זמין בלי חיבור לאינטרנט. אפשר לכתוב כאן.',
+};
+const NOT_HEARD = 'לא שמעתי כלום. אפשר לנסות שוב, או לכתוב כאן.';
+
+// "מה אכלתי": say it and it's in the diary, for days when searching, measuring and checking a list is too much.
+// It listens as it opens, and a pause logs what was said, with no questions and no list to check: a usual amount is close
+// enough here. What it logged shows at once, each food removable. Fats nobody mentioned are only offered, as in the
+// review list. For exact amounts there's ＋, or a tap on the entry in the diary.
+export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onClose }: { ctx: Ctx; date: string; logged: Entry[]; onAdded: (e: Entry[]) => void; onRemoved: (e: Entry[]) => void; onClose: () => void }) {
+  const [text, setText] = useState('');
+  const [listening, setListening] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [added, setAdded] = useState<Entry[]>([]);
+  const [offers, setOffers] = useState<Row[]>([]);
+  const [missing, setMissing] = useState<string[]>([]);
+  const [told, setTold] = useState(false); // showing what was logged
+  const mic = useRef<ReturnType<typeof listen> | null>(null);
+  const open = useRef(true); // closed while it was still searching: nothing is logged
+  const why = useId();
+
+  const log = async (items: Item[]) => {
+    ctx.addRecent(items.flatMap((i) => (i.foodId ? [i.foodId] : [])));
+    const es = await addEntries(date, mealNow(), items);
+    onAdded(es);
+    setAdded((cur) => [...cur, ...es]);
+  };
+  const send = async (said: string) => {
+    setErr(''); setBusy(true);
+    try {
+      const seen = await readMeal([], said);
+      const rows = rowsFor(ctx, await matchMeal(ctx.foods, ctx.recent, seen, said, []));
+      if (!open.current) return;
+      const items = itemsOf(rows);
+      if (!items.length) return setErr('לא מצאתי אוכל במה שנאמר. אפשר לתקן את הטקסט ולנסות שוב.');
+      if (!(await confirmAgain(logged, items))) return;
+      await log(items);
+      setOffers(offersOf(rows));
+      setMissing(rows.flatMap((r) => (r.food || r.offer ? [] : [r.p.query])));
+      setText(''); setTold(true);
+    } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
+  };
+  const start = () => {
+    setTold(false); setErr(''); setText(''); setListening(true);
+    mic.current = listen(setText, (said, error) => {
+      setListening(false);
+      if (said) void send(said); else setErr(MIC_ERRORS[error ?? ''] ?? NOT_HEARD);
+    });
+  };
+  useEffect(() => {
+    open.current = true;
+    if (canListen()) start();
+    return () => { open.current = false; mic.current?.cancel(); };
+  }, []);
+  const type = (s: string) => { mic.current?.cancel(); setListening(false); setText(s); };
+  const again = () => (canListen() ? start() : setTold(false));
+  const remove = async (e: Entry) => {
+    await client.models.Entry.delete({ id: e.id });
+    setAdded((cur) => cur.filter((x) => x.id !== e.id));
+    onRemoved([e]);
+  };
+  const accept = async (r: Row) => { setOffers((cur) => cur.filter((x) => x !== r)); await log([rowItem(r)]); };
+
+  if (told)
+    return (
+      <Modal title="מה אכלתי" onClose={onClose} footer={<button className="btn primary" onClick={onClose}>סיום</button>}>
+        <div className="form">
+          <p role="status">{added.length ? <><strong>נרשם ביומן</strong> · בערך {sum(added).kcal} קק״ל</> : 'הכול הוסר מהיומן'}</p>
+          <ul className="list" aria-label="מה שנרשם">
+            {added.map((e) => (
+              <li key={e.id} className="row static">
+                <div className="grow">{e.name}<small className="muted">{amountLabel(e)}</small></div>
+                <b>{e.kcal}<span className="sr-only"> קק״ל</span></b>
+                <button className="icon del" aria-label={`הסר: ${e.name}`} onClick={() => remove(e)}><Icon name="x" /></button>
+              </li>
+            ))}
+          </ul>
+          {missing.length > 0 && <p className="warn-text">לא מצאתי: {missing.join(', ')}</p>}
+          {offers.length > 0 && <p className="muted small">אולי היה גם? רק אם רוצים:</p>}
+          {offers.map((r) => <button key={r.id} className="btn" onClick={() => accept(r)}><Icon name="plus" />{r.p.text} ({rowItem(r).kcal} קק״ל)</button>)}
+          <button className="btn" onClick={again}><Icon name={canListen() ? 'mic' : 'pencil'} />אכלתי עוד משהו</button>
+        </div>
+      </Modal>
+    );
+  const empty = !text.trim();
+  return (
+    <Modal title="מה אכלתי" onClose={onClose}>
+      <div className="form">
+        <p role="status">{listening ? <strong>מקשיב… ספרו מה אכלתם</strong> : !busy && 'אפשר לספר חופשי, גם בלי כמויות.'}</p>
+        {busy && <Reading file={null} text="מחפש ורושם ביומן…" />}
+        <label>
+          <span>מה אכלתי</span>
+          <textarea rows={3} maxLength={500} value={text} readOnly={busy} onChange={(e) => type(e.target.value)} placeholder="סלט עם קופסת טונה, ועוגת שוקולד עם סוכריות" autoFocus={!canListen()} />
+        </label>
+        {err && <p className="error" role="alert">{err}</p>}
+        {listening ? <button className="btn primary" onClick={() => mic.current?.finish()}><Icon name="check" />סיימתי לדבר</button> : !busy && <>
+          <button className="btn primary" disabled={empty} aria-describedby={empty ? why : undefined} onClick={() => send(text)}>לרשום ביומן</button>
+          {empty && <Why id={why}>ספרו או כתבו מה אכלתם</Why>}
+          {canListen() && <button className="btn" onClick={start}><Icon name="mic" />לדבר</button>}
+        </>}
+      </div>
+    </Modal>
+  );
+}

@@ -4,6 +4,7 @@ import type { Ctx } from './App';
 import { MEALS, WATER, pickItem, addDays, addEntries, amountLabel, client, deletePhoto, movePhoto, fmtDate, isDish, isWater, listPhotos, photoShows, loadEntries, mealNow, sum, today, type Entry, type MealKey, type MealPhoto } from './lib';
 import { AiTag, DayGoals, GoalsInfo, Group, MicroGoals, Modal, Ring, WaterLine, confirmIt, promptIt } from './ui';
 import { AddDialog, EntryDialog, Pick, QuickAdd } from './AddDialog';
+import { TellDialog } from './Tell';
 import { Icon } from './icons';
 import { ArticleLink } from './Guide';
 
@@ -17,6 +18,7 @@ export default function Day({ ctx, date, setDate, onExport, onTailor }: { ctx: C
   });
   const [adding, setAdding] = useState<MealKey | null>(() => (shortcut ? (MEALS.some((m) => m.key === shortcut) ? (shortcut as MealKey) : mealNow()) : null));
   const [fitting, setFitting] = useState<Goals | null>(null); // the ＋ window opened on what fits in what's left
+  const [telling, setTelling] = useState(false); // "מה אכלתי": say it and it's logged
   const [editing, setEditing] = useState<Entry | null>(null);
   const [quick, setQuick] = useState(0); // the quick-add row reloads when the ＋ window closes: it may have added the usual things
   const [msg, setMsg] = useState('');
@@ -57,6 +59,7 @@ export default function Day({ ctx, date, setDate, onExport, onTailor }: { ctx: C
     setEntries((cur) => [...(cur ?? []), ...es]);
     if (es[0]) setOpen(es[0].meal, true);
   };
+  const dropped = (es: Entry[]) => setEntries((cur) => cur!.filter((x) => !es.some((e) => e.id === x.id)));
   // A meal photo belongs to the foods logged with it: it goes (or moves) with the last of them.
   const photosLeft = (e: Entry) => (isWater(e) ? [] : photos.filter((p) => photoShows(p, e) && !food.some((x) => x.id !== e.id && photoShows(p, x))));
   const remove = async (e: Entry) => {
@@ -127,14 +130,17 @@ export default function Day({ ctx, date, setDate, onExport, onTailor }: { ctx: C
       </header>
 
       <section className="card pad stack" aria-label="סיכום היום">
-        {/* One way in, first thing on the screen: the meal starts at the time of day's and is one tap to change in the window */}
+        {/* Two ways in, first thing on the screen: say it and it's logged, roughly; or ＋ to choose the food and the amount */}
         <div className="summary-top">
           <Ring value={tot.kcal} goal={goal} size={140} center={<><b>{goal ? Math.abs(Math.round(goal - tot.kcal)) : tot.kcal}</b><small>{goal ? (goal - tot.kcal >= 0 ? 'נותרו' : 'חריגה') : 'קלוריות'}</small></>} />
-          <button className="btn primary" onClick={() => setAdding(mealNow())}><Icon name="plus" />הוספה</button>
+          <div className="stack">
+            <button className="btn primary" onClick={() => setTelling(true)}><Icon name="mic" />מה אכלתי</button>
+            <button className="btn" onClick={() => setAdding(mealNow())}><Icon name="plus" />הוספה</button>
+          </div>
         </div>
         {/* The owner's order: what she adds first (water, then the quick add), then what the day gave (macros, vitamins) */}
         <WaterLine ml={waters.reduce((t, e) => t + e.grams, 0)} onAdd={drink} onRemove={waters.length ? () => remove(waters.at(-1)!) : undefined} />
-        {date === today() && <QuickAdd key={quick} ctx={ctx} date={date} onAdded={added} onRemoved={(es) => setEntries((cur) => cur!.filter((x) => !es.some((e) => e.id === x.id)))} />}
+        {date === today() && <QuickAdd key={quick} ctx={ctx} date={date} onAdded={added} onRemoved={dropped} />}
         {/* Only today, and only while there's room left: "what can I still eat?" from the usual things */}
         {date === today() && entries && left.kcal > 0 && <button className="link start" onClick={() => { setFitting(left); setAdding(mealNow()); }}><Icon name="apple" />מה נכנס ב־{Math.round(left.kcal)} קק״ל?</button>}
         <div>
@@ -197,8 +203,9 @@ export default function Day({ ctx, date, setDate, onExport, onTailor }: { ctx: C
         <button className="btn" onClick={onExport}><Icon name="download" />ייצוא CSV / PDF</button>
       </div>
 
+      {telling && <TellDialog ctx={ctx} date={date} logged={list} onAdded={added} onRemoved={dropped} onClose={() => { setTelling(false); setQuick((n) => n + 1); }} />}
       {adding && <AddDialog ctx={ctx} meal={adding} date={date} left={fitting ?? undefined} onClose={() => { setAdding(null); setFitting(null); setQuick((n) => n + 1); }} onAdded={added}
-        onRemoved={(es) => setEntries((cur) => cur!.filter((x) => !es.some((e) => e.id === x.id)))}
+        onRemoved={dropped}
         onPhoto={(p) => { setPhotos((cur) => [...cur, p]); setOpen(p.meal, true); }} />}
       {viewing && (
         <Modal title={`תמונה: ${MEALS.find((m) => m.key === viewing.meal)!.label}`} onClose={() => setViewing(null)}>

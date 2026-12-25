@@ -10,7 +10,7 @@ import { ArticleLink } from './Guide';
 // `q` set: the row is searching the whole database for a different food (the match or the photo got it wrong).
 // `adding`: typing a new unit for its food.
 // `offer`: a fat or sauce the AI guessed but nobody saw or wrote; it's only offered, and counts once the user adds it.
-type Row = { id: number; p: Parsed; options: Food[]; food: Food | null; qty: string; unit: Unit; q?: string; adding?: boolean; offer?: boolean };
+export type Row = { id: number; p: Parsed; options: Food[]; food: Food | null; qty: string; unit: Unit; q?: string; adding?: boolean; offer?: boolean };
 
 // The AI's pick (p.foodId) leads the options, the search's matches follow.
 const rowFor = (ctx: Ctx, p: Parsed, id: number, food?: Food): Row => {
@@ -21,10 +21,21 @@ const rowFor = (ctx: Ctx, p: Parsed, id: number, food?: Food): Row => {
   return { id, p, options, food: f, qty: String(a.qty), unit: a.unit, offer: p.hidden };
 };
 
+export const rowsFor = (ctx: Ctx, parsed: Parsed[]) => splitAnd(ctx.foods, parsed, ctx.recent).map((p, i) => rowFor(ctx, p, i));
+// What the rows log. A dish's ingredients go in as the dish, where its first ingredient was.
+export function itemsOf(rows: Row[]): Item[] {
+  const picked = rows.flatMap((r) => (r.food && !r.offer ? [{ dish: r.p.dish, it: itemFor(r.food, Number(r.qty) || 0, r.unit) }] : [])).filter((x) => x.it.grams > 0);
+  return picked.flatMap((x, i) => (!x.dish ? [x.it]
+    : picked.findIndex((y) => y.dish === x.dish) === i ? [dishItem(x.dish, picked.filter((y) => y.dish === x.dish).map((y) => y.it))] : []));
+}
+// An offered fat that a picked food already has isn't shown: it would be counted twice
+const double = (rows: Row[], r: Row) => r.offer && rows.some((x) => x.food && !x.offer && hasFat(x.food.name, r.p.query));
+export const offersOf = (rows: Row[]) => rows.filter((r) => r.offer && r.food && !double(rows, r));
+
 // The foods a line of text (or a photo) turned into: each matched to a database food with an amount, all editable,
 // then added together. Rows without a match can become a new food on the spot.
 export function ReviewList({ ctx, parsed, cta, onAdd }: { ctx: Ctx; parsed: Parsed[]; cta: string; onAdd: (items: Item[]) => void }) {
-  const [rows, setRows] = useState<Row[]>(() => splitAnd(ctx.foods, parsed, ctx.recent).map((p, i) => rowFor(ctx, p, i)));
+  const [rows, setRows] = useState<Row[]>(() => rowsFor(ctx, parsed));
   const [creating, setCreating] = useState<Row | null>(null);
   const [more, setMore] = useState('');
   const why = useId();
@@ -43,13 +54,8 @@ export function ReviewList({ ctx, parsed, cta, onAdd }: { ctx: Ctx; parsed: Pars
     : { ...x, food: f, options: x.options.map((o) => (o.id === f.id ? f : o)), ...(x.id === r.id && { unit: u, qty: '1', adding: false }) }))))(u);
   const choose = (r: Row, v: string) => (v === '+' ? setCreating(r) : v === '?' ? set(r.id, { q: '' }) : pick(r, r.options.find((f) => f.id === v)!));
 
-  // A dish's ingredients go in as the dish, where its first ingredient was
-  const picked = rows.flatMap((r) => (r.food && !r.offer ? [{ dish: r.p.dish, it: itemFor(r.food, Number(r.qty) || 0, r.unit) }] : [])).filter((x) => x.it.grams > 0);
-  const items = picked.flatMap((x, i) => (!x.dish ? [x.it]
-    : picked.findIndex((y) => y.dish === x.dish) === i ? [dishItem(x.dish, picked.filter((y) => y.dish === x.dish).map((y) => y.it))] : []));
+  const items = itemsOf(rows);
   const missing = rows.filter((r) => !r.food && !r.offer).length;
-  // An offered fat that a picked food already has isn't shown: it would be counted twice
-  const double = (r: Row) => r.offer && rows.some((x) => x.food && !x.offer && hasFat(x.food.name, r.p.query));
 
   if (creating)
     return (
@@ -65,7 +71,7 @@ export function ReviewList({ ctx, parsed, cta, onAdd }: { ctx: Ctx; parsed: Pars
     <div className="review">
       {!rows.length && <p className="muted">לא זוהו מזונות. נסו לכתוב למשל ״2 ביצים, פרוסת לחם״.</p>}
       {rows.map((r, n) => {
-        if (double(r)) return null;
+        if (double(rows, r)) return null;
         const units = r.food ? unitsOf(r.food) : [];
         if (r.food && !units.some((u) => u.n === r.unit.n)) units.push(r.unit); // a typical size the food doesn't list ("פרוסה" of apple)
         const it = r.food && itemFor(r.food, Number(r.qty) || 0, r.unit);
