@@ -203,7 +203,7 @@ export default function Day({ ctx, date, setDate, onExport, onTailor }: { ctx: C
         <button className="btn" onClick={onExport}><Icon name="download" />ייצוא CSV / PDF</button>
       </div>
 
-      {telling && <TellDialog ctx={ctx} date={date} logged={list} onAdded={added} onRemoved={dropped} onClose={() => { setTelling(false); setQuick((n) => n + 1); }} />}
+      {telling && <TellDialog ctx={ctx} date={date} logged={list} onAdded={added} onRemoved={dropped} onEdit={setEditing} onClose={() => { setTelling(false); setQuick((n) => n + 1); }} />}
       {adding && <AddDialog ctx={ctx} meal={adding} date={date} left={fitting ?? undefined} onClose={() => { setAdding(null); setFitting(null); setQuick((n) => n + 1); }} onAdded={added}
         onRemoved={dropped}
         onPhoto={(p) => { setPhotos((cur) => [...cur, p]); setOpen(p.meal, true); }} />}

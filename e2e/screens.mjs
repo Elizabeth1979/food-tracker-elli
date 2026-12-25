@@ -349,6 +349,15 @@ test('say what you ate, tap once, and it\'s logged, with no questions and no lis
   // the oil nobody mentioned isn't logged, only offered
   await dialog().getByRole('button', { name: /^שמן זית/ }).tap();
   await page.waitForFunction((n) => document.querySelectorAll('[aria-label="נשנושים ואחר"] [aria-label^="מחק: "]').length === n, before + 2);
+  // the owner's bug: the amounts couldn't be changed here. A tap on a food opens the diary's window, over this one
+  const salad = dialog().getByRole('button', { name: /^שינוי כמות: סלט ירקות/ });
+  await salad.tap();
+  const amount = page.getByRole('dialog', { name: /^סלט ירקות/ });
+  await amount.getByRole('spinbutton').first().fill('7');
+  await button('שמור', amount).tap();
+  await amount.waitFor({ state: 'detached' });
+  await salad.filter({ hasText: /(^|\D)7 / }).waitFor();
+  assert.equal(await entries(snacks).count(), before + 2);
   // the same again: it asks, and "no" says what happened instead of just going back
   await speak('סלט ירקות');
   await button('אכלתי עוד משהו', dialog()).tap();
