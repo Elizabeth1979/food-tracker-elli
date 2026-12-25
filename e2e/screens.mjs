@@ -308,10 +308,11 @@ test('a name that means two dishes asks which, and the answer decides it; a type
 const speak = (said) => page.evaluate((said) => {
   window.SpeechRecognition = class {
     start() {
+      setTimeout(() => this.onstart(), 200);
       setTimeout(() => {
         if (said) this.onresult({ results: [[{ transcript: said }]] }); else this.onerror({ error: 'no-speech' });
         this.onend();
-      }, 300);
+      }, 1000);
     }
     abort() {}
   };
@@ -324,7 +325,12 @@ test('say what you ate and it\'s logged, with no questions and no list to check'
   await at('22:00');
   const before = await entries(snacks).count();
   await tell('אכלתי סלט ירקות');
-  await dialog().getByRole('status').filter({ hasText: 'מקשיב' }).waitFor(); // it listens as it opens
+  // it listens as it opens, and shows it: the owner heard nothing back and saw no sign that anyone was listening
+  const moving = () => dialog().getByRole('status').evaluate((s) => s.getAnimations({ subtree: true }).length > 0);
+  await dialog().getByRole('status').filter({ hasText: 'מפעיל את המיקרופון' }).waitFor();
+  assert.equal(await moving(), false, 'no sign of listening before the microphone is on');
+  await dialog().getByRole('status').filter({ hasText: 'מקשיב' }).waitFor();
+  assert.equal(await moving(), true, 'the microphone moves while it listens');
   await dialog().getByRole('status').filter({ hasText: 'נרשם ביומן' }).waitFor(); // one tap and the words, nothing else
   assert.equal(await entries(snacks).count(), before + 1);
   // the oil nobody mentioned isn't logged, only offered

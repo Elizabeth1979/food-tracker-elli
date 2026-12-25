@@ -2,6 +2,13 @@
 
 What was done in each work session and what's next. Newest first.
 
+## 2026-12-25: "מה אכלתי" shows that it's listening
+
+**Done:**
+- The owner tried it on the phone: the Hebrew was heard, and the words showing as they're said is good, but nothing showed that it was listening. Now a big microphone, grey until it's really on, then filled with rings going out from it.
+- The 10 seconds of "nothing heard" now start when the microphone does, not while Chrome is still asking for permission.
+- The rings are not a sound meter: opening the microphone a second time for one can break the recognition on Android.
+
 ## 2026-12-25: "מה אכלתי": say it, and it's logged
 
 **Done:**
