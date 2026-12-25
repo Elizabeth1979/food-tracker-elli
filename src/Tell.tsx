@@ -21,6 +21,7 @@ const NOT_HEARD = 'לא שמעתי כלום. אפשר לנסות שוב, או ל
 export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onClose }: { ctx: Ctx; date: string; logged: Entry[]; onAdded: (e: Entry[]) => void; onRemoved: (e: Entry[]) => void; onClose: () => void }) {
   const [text, setText] = useState('');
   const [listening, setListening] = useState(false);
+  const [micOn, setMicOn] = useState(false); // "listening" is shown only once the microphone really is
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [added, setAdded] = useState<Entry[]>([]);
@@ -53,8 +54,8 @@ export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onClose }: {
     } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
   };
   const start = () => {
-    setTold(false); setErr(''); setText(''); setListening(true);
-    mic.current = listen(setText, (said, error) => {
+    setTold(false); setErr(''); setText(''); setListening(true); setMicOn(false);
+    mic.current = listen(() => setMicOn(true), setText, (said, error) => {
       setListening(false);
       if (said) void send(said); else setErr(MIC_ERRORS[error ?? ''] ?? NOT_HEARD);
     });
@@ -98,7 +99,10 @@ export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onClose }: {
   return (
     <Modal title="מה אכלתי" onClose={onClose}>
       <div className="form">
-        <p role="status">{listening ? <strong>מקשיב… ספרו מה אכלתם</strong> : !busy && 'אפשר לספר חופשי, גם בלי כמויות.'}</p>
+        <div role="status" className={listening ? 'listening' : undefined}>
+          {listening ? <><span className={micOn ? 'mic on' : 'mic'}><Icon name="mic" /></span><strong>{micOn ? 'מקשיב… ספרו מה אכלתם' : 'מפעיל את המיקרופון…'}</strong></>
+            : !busy && 'אפשר לספר חופשי, גם בלי כמויות.'}
+        </div>
         {busy && <Reading file={null} text="מחפש ורושם ביומן…" />}
         <label>
           <span>מה אכלתי</span>

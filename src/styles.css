@@ -246,6 +246,14 @@ summary::-webkit-details-marker { display: none; }
 summary { list-style: none; }
 .form label:not(.btn), .report label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); } /* field labels; a <label class=btn> is a button */
 .form label input { color: var(--text); font-size: 16px; }
+/* The microphone while "מה אכלתי" listens: grey until it's on, then filled, with rings going out from it */
+.listening { display: grid; justify-items: center; gap: 16px; padding-block: 16px 4px; }
+.mic { position: relative; display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--card2); color: var(--muted); font-size: 32px; }
+.mic.on { background: var(--accent); color: var(--accent-ink); }
+.mic.on::before, .mic.on::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 3px solid var(--accent); animation: ring 1.8s ease-out infinite; }
+.mic.on::after { animation-delay: .9s; }
+@keyframes ring { from { opacity: .7; } to { transform: scale(1.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .mic.on::before, .mic.on::after { animation-duration: 5s; } }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .choices { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; }
 
