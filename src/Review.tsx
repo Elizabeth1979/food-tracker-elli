@@ -22,11 +22,14 @@ const rowFor = (ctx: Ctx, p: Parsed, id: number, food?: Food): Row => {
 };
 
 export const rowsFor = (ctx: Ctx, parsed: Parsed[]) => splitAnd(ctx.foods, parsed, ctx.recent).map((p, i) => rowFor(ctx, p, i));
+const pickedOf = (rows: Row[]) => rows.flatMap((r) => (r.food && !r.offer ? [{ dish: r.p.dish, it: itemFor(r.food, Number(r.qty) || 0, r.unit) }] : [])).filter((x) => x.it.grams > 0);
+// The ingredients a dish's values are the sum of.
+export const partsOf = (rows: Row[], dish: string): Item[] => pickedOf(rows).filter((x) => x.dish === dish).map((x) => x.it);
 // What the rows log. A dish's ingredients go in as the dish, where its first ingredient was.
 export function itemsOf(rows: Row[]): Item[] {
-  const picked = rows.flatMap((r) => (r.food && !r.offer ? [{ dish: r.p.dish, it: itemFor(r.food, Number(r.qty) || 0, r.unit) }] : [])).filter((x) => x.it.grams > 0);
+  const picked = pickedOf(rows);
   return picked.flatMap((x, i) => (!x.dish ? [x.it]
-    : picked.findIndex((y) => y.dish === x.dish) === i ? [dishItem(x.dish, picked.filter((y) => y.dish === x.dish).map((y) => y.it))] : []));
+    : picked.findIndex((y) => y.dish === x.dish) === i ? [dishItem(x.dish, partsOf(rows, x.dish))] : []));
 }
 // An offered fat that a picked food already has isn't shown: it would be counted twice
 const double = (rows: Row[], r: Row) => r.offer && rows.some((x) => x.food && !x.offer && hasFat(x.food.name, r.p.query));

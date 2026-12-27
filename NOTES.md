@@ -2,6 +2,13 @@
 
 What was done in each work session and what's next. Newest first.
 
+## 2026-12-27: what a dish's calories are made of
+
+**Done:**
+- The owner said "הפוך", got 105 kcal and couldn't tell where it came from. The database has no "הפוך", so it was summed from ingredients nobody saw. "מה אכלתי" now lists them under the dish (database name, grams, kcal), and they follow a changed amount. The screen test covers it.
+
+**Next:** the ingredients show only in that window. Keeping them for the diary's edit window needs a database column: ask the owner first.
+
 ## 2026-12-25: change an amount right after saying it
 
 **Done:**
