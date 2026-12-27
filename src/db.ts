@@ -12,8 +12,10 @@ type Nutrients = { kcal: number; carbs: number; fat: number; protein: number; ex
 // Nutrients are per `servingG` grams. units: [{ n: name, g: grams }] (array or JSON string)
 export type Food = Nutrients & { id: string; name: string; nameEn?: string | null; source?: string | null; hidden?: boolean | null; servingG: number; units?: unknown };
 // One logged item. Nutrients are totals for the logged amount (snapshot). date: YYYY-MM-DD local.
+// parts: on a dish logged from its ingredients, what they were, for the amount first logged (partsFor in lib.ts fits them to `grams`).
 // created_at: when it was logged, set by the database (none yet while it waits to be sent).
-export type Entry = Nutrients & { id: string; date: string; meal: MealKey; foodId?: string | null; name: string; grams: number; qty?: number | null; unit?: string | null; created_at?: string | null };
+export type Part = { name: string; grams: number; kcal: number };
+export type Entry = Nutrients & { id: string; date: string; meal: MealKey; foodId?: string | null; name: string; grams: number; qty?: number | null; unit?: string | null; parts?: Part[] | null; created_at?: string | null };
 // items: Item[] (older backups hold a JSON string)
 export type SavedMeal = { id: string; name: string; items: unknown };
 // One row per user; id is the user's id.
@@ -40,12 +42,12 @@ const NUTS = ['kcal', 'carbs', 'fat', 'protein', 'sodium', 'calcium', 'potassium
 // The columns the app writes. Rows from the UI or a backup can carry extras (user_id, created_at, Amplify's owner…).
 const COLS: Record<TableName, string[]> = {
   Food: ['id', 'name', 'nameEn', 'source', 'hidden', 'servingG', 'units', ...NUTS],
-  Entry: ['id', 'date', 'meal', 'foodId', 'name', 'grams', 'qty', 'unit', ...NUTS],
+  Entry: ['id', 'date', 'meal', 'foodId', 'name', 'grams', 'qty', 'unit', 'parts', ...NUTS],
   SavedMeal: ['id', 'name', 'items'],
   Profile: ['id', 'kcal', 'carbs', 'fat', 'protein', 'recent', 'body', 'quick'],
   Weight: ['id', 'date', 'kg', 'waist'],
 };
-const JSON_COLS = new Set(['units', 'items', 'body', 'extra']);
+const JSON_COLS = new Set(['units', 'items', 'body', 'extra', 'parts']);
 // Foods are keyed per user, so a user can override a shipped MoH food under its own id.
 const CONFLICT: Record<TableName, string> = { Food: 'user_id,id', Entry: 'id', SavedMeal: 'id', Profile: 'id', Weight: 'id' };
 // Entries keep the order they were logged in, weights go by date; the rest sort by name.

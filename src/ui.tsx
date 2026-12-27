@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
-import { LABEL_ONLY, MACROS, MICROS, WATER_GOAL_ML, extraParts, isFFQ, microAmounts, microSources, searchFoods, type Food, type Item, type MicroAmount, type Nut, type Unit } from './lib';
+import { LABEL_ONLY, MACROS, MICROS, WATER_GOAL_ML, extraParts, isFFQ, microAmounts, microSources, partsFor, searchFoods, type Food, type Item, type MicroAmount, type Nut, type Unit } from './lib';
 import { Icon } from './icons';
 import { DAILY_VALUES, DEFAULT_GOALS, DV_WHY, MICRO_INFO, PROTEIN_PER_KG, SALT_PER_SODIUM, SODIUM_MAX, microLevel, type Goals } from './goals';
 
@@ -326,6 +326,9 @@ type FoodLike = Nut & { name: string; servingG: number; source?: string | null }
 
 // On a dish the database lacks (isDish): its ingredients and their amounts were the AI's guess, so its values are less sure.
 export const AiTag = () => <span className="tag">הערכת AI</span>;
+// What a dish's values are the sum of, a line each, for the amount it has now. Nothing for a food of the database.
+export const Parts = ({ of }: { of: Pick<Item, 'grams' | 'parts'> }) =>
+  <>{partsFor(of.parts ?? [], of.grams).map((p, i) => <small key={i} className="muted">{p.name}: {p.grams} ג׳, {p.kcal} קק״ל</small>)}</>;
 
 // One-line nutrition summary for a food in lists: calories and macros for its serving size, in words.
 // Micronutrients show once a food is picked (NutLine). Own foods and FFQ group averages get a tag.

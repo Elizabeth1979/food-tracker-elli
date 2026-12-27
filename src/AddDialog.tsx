@@ -4,7 +4,7 @@ import { GRAMS, MEALS, isDish, loadMoh, isWater, mealNow, placeOf, head, addDays
 import { norm, repeatOf, unitGuesser } from './search';
 import { goalsLeft, hadToday, highProtein, proteinShort, whatFits, type Goals } from './goals';
 import { ideasOf } from './ideas';
-import { AiTag, FoodHit, MINE_HINT, useFoodSearch, Modal, PhotoPick, confirmIt, Reading, UNIT_HINT, UnitInputs, Why, unitOf, usePhotoUrl, type UnitDraft } from './ui';
+import { AiTag, FoodHit, MINE_HINT, useFoodSearch, Modal, Parts, PhotoPick, confirmIt, Reading, UNIT_HINT, UnitInputs, Why, unitOf, usePhotoUrl, type UnitDraft } from './ui';
 import { FoodForm, labelFood, saveFood } from './Foods';
 import { ReviewList } from './Review';
 import { Icon } from './icons';
@@ -27,14 +27,15 @@ export const itemInit = (it: Item) => (it.unit && it.unit !== GRAMS ? { qty: it.
 // qty + unit picker for a food; returns an Item. With onAddUnit, the unit list ends in "＋ יחידה חדשה".
 // `named`: the food's name heads it, with the calories for the amount on the same line (where the window
 // isn't already titled with the name).
-export function Amount({ food, init, onPick, cta, onAddUnit, named }: { food: Food; init?: { qty: number; unit: string }; onPick: (it: Item) => void; cta: string; onAddUnit?: (u: Unit) => Promise<unknown>; named?: boolean }) {
+// `parts`: a dish's ingredients, shown for the amount typed and kept with it.
+export function Amount({ food, parts, init, onPick, cta, onAddUnit, named }: { food: Food; parts?: Item['parts']; init?: { qty: number; unit: string }; onPick: (it: Item) => void; cta: string; onAddUnit?: (u: Unit) => Promise<unknown>; named?: boolean }) {
   const [extra, setExtra] = useState<Unit[]>([]);
   const units = [...unitsOf(food), ...extra.filter((u) => !unitsOf(food).some((x) => x.n === u.n))];
   const [unit, setUnit] = useState(() => units.find((u) => u.n === init?.unit)
     ?? (food.source === 'moh' ? PREFERRED.map((n) => units.find((u) => u.n === n)).find(Boolean) : units[1]) ?? units[0]);
   const [qty, setQty] = useState(String(init?.qty ?? (unit.g === 1 ? food.servingG : 1)));
   const [adding, setAdding] = useState(false);
-  const it = itemFor(food, Number(qty) || 0, unit);
+  const it: Item = { ...itemFor(food, Number(qty) || 0, unit), ...(parts && { parts }) };
   const why = useId();
   const saveUnit = async (u: Unit) => {
     await onAddUnit!(u);
@@ -54,6 +55,7 @@ export function Amount({ food, init, onPick, cta, onAddUnit, named }: { food: Fo
       </div>
       {adding && <NewUnit food={food} onSave={saveUnit} onCancel={() => setAdding(false)} />}
       <NutLine n={it} kcal={!named} />
+      {it.grams > 0 && <Parts of={it} />}
       <button className="btn primary" disabled={!it.grams} aria-describedby={it.grams ? undefined : why} onClick={() => onPick(it)}>{cta}</button>
       {!it.grams && <Why id={why}>כתבו כמות גדולה מאפס כדי להוסיף</Why>}
     </div>
@@ -636,14 +638,14 @@ export function EntryDialog({ ctx, entry, photos, onPhoto, onClose, onSaved, onD
   };
   return (
     <Modal title={entry.name} onClose={onClose}>
-      <div className="muted small">{isDish(entry) && <><AiTag />מנה שאינה במאגר: הערכים מסכום המרכיבים שנבדקו. </>}{amountLabel(entry)}</div>
+      <div className="muted small">{isDish(entry) && <><AiTag />מנה שאינה במאגר: הערכים הם סכום המרכיבים. </>}{amountLabel(entry)}</div>
       {photos.length > 0 && (
         <div className="meal-photos">
           {photos.map((p, i) => <button key={p.path} aria-label={`תמונה ${i + 1}: ${MEALS.find((m) => m.key === p.meal)!.label}`} onClick={() => onPhoto(p)}><img src={p.url} alt="" /></button>)}
         </div>
       )}
       <MealSeg meal={meal} onChange={setMeal} />
-      <Amount food={food} init={itemInit(entry as Item)} onPick={save} cta="שמור"
+      <Amount food={food} parts={entry.parts} init={itemInit(entry as Item)} onPick={save} cta="שמור"
         onAddUnit={real ? unitSaver(ctx, real) : undefined} />
       <button className="btn danger" onClick={onDelete}>מחק</button>
     </Modal>

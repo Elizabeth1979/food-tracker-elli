@@ -265,6 +265,24 @@ test('a restaurant dish the search doesn\'t know: a question, then its ingredien
   const soup = button('מחק: מרק תירס', meal('נשנושים ואחר'));
   assert.equal(await entries('נשנושים ואחר').count(), 1);
   assert.match(await meal('נשנושים ואחר').innerText(), new RegExp(`מרק תירס[\\s\\S]*${kcal}`));
+  // the owner's ask: the diary's edit window shows the ingredients too. They're kept with the entry (so still there
+  // after a reload), follow the amount as it's typed, and stay with the dish when it's changed
+  await page.reload();
+  const parts = async () => [...(await dialog().innerText()).matchAll(/: ([\d.]+) ג׳, (\d+) קק״ל/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  const amount = dialog().getByRole('spinbutton').first();
+  await openEntry('נשנושים ואחר');
+  const first = await parts();
+  assert.equal(first.length, 3);
+  assert.equal(first.reduce((t, [, k]) => t + k, 0), kcal);
+  const doubled = first.map(([g]) => g * 2);
+  await amount.fill(String(Number(await amount.inputValue()) * 2));
+  assert.deepEqual((await parts()).map(([g]) => g), doubled);
+  await button('שמור', dialog()).tap();
+  await dialog().waitFor({ state: 'detached' });
+  await openEntry('נשנושים ואחר');
+  assert.deepEqual((await parts()).map(([g]) => g), doubled);
+  await button('סגור', dialog()).tap();
+  await dialog().waitFor({ state: 'detached' });
   await soup.tap(); // gone again, so the later tests' days are as before
   await page.waitForFunction(() => !document.querySelector('[aria-label="מחק: מרק תירס"]'));
 });
