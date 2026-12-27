@@ -96,6 +96,11 @@ export const sum = (xs: Nut[]): Nut =>
 // No food behind it, so editing the amount scales the whole dish (in grams).
 export const dishItem = (name: string, parts: Item[]): Item =>
   ({ ...sum(parts), foodId: null, name, grams: r1(parts.reduce((g, p) => g + p.grams, 0)), qty: null, unit: null });
+// Its ingredients for the amount it has now: changing the dish's grams changes each one with it.
+export const partsFor = (parts: Item[], grams: number): Item[] => {
+  const f = grams / parts.reduce((g, p) => g + p.grams, 0);
+  return parts.map((p) => ({ ...p, ...scale(p, f), grams: r1(p.grams * f) }));
+};
 export const isDish = (e: { foodId?: string | null }) => !e.foodId;
 // the fields an Entry / saved-meal item carries (strips ids, dates, owner…)
 export const pickItem = (e: Item): Item => {

@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Ctx } from './App';
-import { addEntries, amountLabel, client, itemFor, matchMeal, mealNow, readMeal, sum, type Entry, type Item } from './lib';
+import { addEntries, amountLabel, client, isDish, itemFor, matchMeal, mealNow, partsFor, readMeal, sum, type Entry, type Item } from './lib';
 import { confirmAgain } from './AddDialog';
-import { itemsOf, offersOf, rowsFor, type Row } from './Review';
+import { itemsOf, offersOf, partsOf, rowsFor, type Row } from './Review';
 import { Modal, Reading, Why } from './ui';
 import { Icon } from './icons';
 import { canListen, listen } from './speech';
@@ -18,7 +18,7 @@ const NOT_HEARD = 'לא שמעתי כלום. אפשר לנסות שוב, או ל
 // "מה אכלתי": say it and it's in the diary, for days when searching, measuring and checking a list is too much.
 // It listens as it opens and waits through pauses (remembering takes time): nothing is searched or logged until the tap on
 // "סיימתי". Then no questions and no list to check: a usual amount is close enough here. What it logged shows at once, each food removable and a tap away from its
-// amount (the diary's own window). Fats nobody mentioned are only offered, as in the
+// amount (the diary's own window), and a dish the database lacks with the ingredients its calories come from. Fats nobody mentioned are only offered, as in the
 // review list. For exact amounts there's also ＋.
 export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onEdit, onClose }: { ctx: Ctx; date: string; logged: Entry[]; onAdded: (e: Entry[]) => void; onRemoved: (e: Entry[]) => void; onEdit: (e: Entry) => void; onClose: () => void }) {
   const [text, setText] = useState('');
@@ -29,6 +29,7 @@ export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onEdit, onCl
   const [note, setNote] = useState('');
   const [ids, setIds] = useState<string[]>([]);
   const added = logged.filter((e) => ids.includes(e.id)); // from the diary, so a change or a delete there shows here
+  const [parts, setParts] = useState<Record<string, Item[]>>({}); // a dish's ingredients by entry id: only here, the diary keeps just their sum
   const [offers, setOffers] = useState<Row[]>([]);
   const [missing, setMissing] = useState<string[]>([]);
   const [told, setTold] = useState(false); // showing what was logged
@@ -41,6 +42,7 @@ export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onEdit, onCl
     const es = await addEntries(date, mealNow(), items);
     onAdded(es);
     setIds((cur) => [...cur, ...es.map((e) => e.id)]);
+    return es;
   };
   const send = async (said: string) => {
     setErr(''); setNote(''); setBusy(true);
@@ -51,7 +53,8 @@ export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onEdit, onCl
       const items = itemsOf(rows);
       if (!items.length) return setErr('לא מצאתי אוכל במה שנאמר. אפשר לתקן את הטקסט ולנסות שוב.');
       if (!(await confirmAgain(logged, items))) return setNote('לא נרשם שוב. מה שרשמתם קודם נשאר ביומן.');
-      await log(items);
+      const es = await log(items);
+      setParts((cur) => ({ ...cur, ...Object.fromEntries(es.filter(isDish).map((e) => [e.id, partsOf(rows, e.name)])) }));
       setOffers(offersOf(rows));
       setMissing(rows.flatMap((r) => (r.food || r.offer ? [] : [r.p.query])));
       setText(''); setTold(true);
@@ -89,7 +92,7 @@ export function TellDialog({ ctx, date, logged, onAdded, onRemoved, onEdit, onCl
           <ul className="list" aria-label="מה שנרשם">
             {added.map((e) => (
               <li key={e.id} className="row pick static">
-                <button className="grow" onClick={() => onEdit(e)}><span className="grow"><span className="sr-only">שינוי כמות: </span>{e.name}<small className="muted">{amountLabel(e)}</small></span><Icon name="pencil" /></button>
+                <button className="grow" onClick={() => onEdit(e)}><span className="grow"><span className="sr-only">שינוי כמות: </span>{e.name}<small className="muted">{amountLabel(e)}</small>{parts[e.id] && partsFor(parts[e.id], e.grams).map((p, i) => <small key={i} className="muted">{p.name}: {p.grams} ג׳, {p.kcal} קק״ל</small>)}</span><Icon name="pencil" /></button>
                 <b>{e.kcal}<span className="sr-only"> קק״ל</span></b>
                 <button className="icon del" aria-label={`הסר: ${e.name}`} onClick={() => remove(e)}><Icon name="x" /></button>
               </li>

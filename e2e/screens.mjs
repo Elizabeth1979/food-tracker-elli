@@ -375,6 +375,22 @@ test('say what you ate, tap once, and it\'s logged, with no questions and no lis
   const soup = button('הסר: מרק תירס', dialog());
   await soup.waitFor();
   assert.equal(await entries(snacks).count(), before + 3);
+  // the owner couldn't tell where a dish's calories come from: its ingredients show under it, adding up to its
+  // calories, and follow a changed amount
+  const soupLine = dialog().getByRole('listitem').filter({ hasText: 'מרק תירס' });
+  const ingredients = async () => [...(await soupLine.innerText()).matchAll(/: ([\d.]+) ג׳, (\d+) קק״ל/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  const total = async () => Number(await soupLine.locator('b').innerText().then((t) => t.match(/\d+/)[0]));
+  const parts = await ingredients();
+  assert.equal(parts.length, 3);
+  const grams = parts.reduce((s, [g]) => s + g, 0);
+  assert.equal(parts.reduce((s, [, k]) => s + k, 0), await total());
+  await dialog().getByRole('button', { name: /^שינוי כמות: מרק תירס/ }).tap();
+  const soupAmount = page.getByRole('dialog', { name: 'מרק תירס' });
+  await soupAmount.getByRole('spinbutton').first().fill(String(grams * 2));
+  await button('שמור', soupAmount).tap();
+  await soupAmount.waitFor({ state: 'detached' });
+  await soupLine.filter({ hasText: `${grams * 2} ג׳` }).waitFor();
+  assert.deepEqual((await ingredients()).map(([g]) => g), parts.map(([g]) => g * 2));
   await soup.tap();
   await soup.waitFor({ state: 'detached' });
   assert.equal(await entries(snacks).count(), before + 2);
