@@ -1,10 +1,10 @@
 import type { IconName } from './icons';
-import { client, hasPending, listEntries, supabase, syncPending, type Entry, type Food, type SavedMeal, type Weight } from './db';
+import { client, hasPending, listEntries, supabase, syncPending, type Entry, type Food, type Part, type SavedMeal, type Weight } from './db';
 import { GRAMS, json, matchMealWith, unitsOf, warmSearch, type AskPick, type Picked, type Seen, type Unit } from './search';
 
 export { client, hasPending, syncPending };
 export { GRAMS, json, unitsOf, searchFoods, matchFoods, hasFat, parseLine, splitAnd, unitFor, isFFQ, kcalOff, sameFood, sameValues, type Unit, type Parsed, type Question, type Seen } from './search';
-export type { Food, Entry, SavedMeal, Profile, BodyInfo, Weight } from './db';
+export type { Food, Entry, Part, SavedMeal, Profile, BodyInfo, Weight } from './db';
 export type MealKey = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 export const MICROS = [
   { key: 'sodium', label: 'נתרן', unit: 'מ״ג', dp: 0 },
@@ -28,7 +28,7 @@ export const LABEL_ONLY = ['ביוטין (מק״ג)', 'יוד (מק״ג)', 'כר
 export const FOOD_VITAMINS = VITAMINS.filter((k) => !LABEL_ONLY.includes(k));
 export type Extra = Record<string, number>;
 export type Nut = { kcal: number; carbs: number; fat: number; protein: number; extra?: Extra | null } & Partial<Record<MicroKey, number | null>>;
-export type Item = Nut & { foodId?: string | null; name: string; grams: number; qty?: number | null; unit?: string | null };
+export type Item = Nut & { foodId?: string | null; name: string; grams: number; qty?: number | null; unit?: string | null; parts?: Part[] | null };
 
 // Water is logged as ordinary 0-kcal entries, a glass at a time, so it syncs, backs up and undoes like any food.
 // The diary counts the plain waters of the MoH database (also when found by search) on their own line, not under a meal.
@@ -95,17 +95,17 @@ export const sum = (xs: Nut[]): Nut =>
 // A dish the database lacks, logged from its ingredients: one line under the dish's name, its values their sum.
 // No food behind it, so editing the amount scales the whole dish (in grams).
 export const dishItem = (name: string, parts: Item[]): Item =>
-  ({ ...sum(parts), foodId: null, name, grams: r1(parts.reduce((g, p) => g + p.grams, 0)), qty: null, unit: null });
+  ({ ...sum(parts), foodId: null, name, grams: r1(parts.reduce((g, p) => g + p.grams, 0)), qty: null, unit: null, parts: parts.map(({ name, grams, kcal }) => ({ name, grams, kcal })) });
 // Its ingredients for the amount it has now: changing the dish's grams changes each one with it.
-export const partsFor = (parts: Item[], grams: number): Item[] => {
+export const partsFor = (parts: Part[], grams: number): Part[] => {
   const f = grams / parts.reduce((g, p) => g + p.grams, 0);
-  return parts.map((p) => ({ ...p, ...scale(p, f), grams: r1(p.grams * f) }));
+  return parts.map((p) => ({ name: p.name, grams: r1(p.grams * f), kcal: Math.round(p.kcal * f) }));
 };
 export const isDish = (e: { foodId?: string | null }) => !e.foodId;
 // the fields an Entry / saved-meal item carries (strips ids, dates, owner…)
 export const pickItem = (e: Item): Item => {
-  const { foodId, name, grams, qty, unit, kcal, carbs, fat, protein } = e;
-  return { foodId, name, grams, qty, unit, kcal, carbs, fat, protein, ...Object.fromEntries(MICROS.map((m) => [m.key, e[m.key] ?? null])), extra: e.extra ?? null };
+  const { foodId, name, grams, qty, unit, parts, kcal, carbs, fat, protein } = e;
+  return { foodId, name, grams, qty, unit, ...(parts && { parts }), kcal, carbs, fat, protein, ...Object.fromEntries(MICROS.map((m) => [m.key, e[m.key] ?? null])), extra: e.extra ?? null };
 };
 // The extras that have a value, in VITAMINS order then the rest, split into name and unit: "ויטמין D (מק״ג)" → ויטמין D, מק״ג.
 const extraList = (x: Extra | null | undefined, zeros = false) => Object.entries(x ?? {})

@@ -32,6 +32,7 @@ create table entries (
   kcal real not null, carbs real not null, fat real not null, protein real not null,
   sodium real, calcium real, potassium real, b12 real,
   extra jsonb, -- other vitamins and minerals by name with unit, { "ויטמין D (מק״ג)": 25 } (VITAMINS in src/lib.ts)
+  parts jsonb, -- a dish logged from its ingredients: [{ name, grams, kcal }] for the amount first logged
   created_at timestamptz not null default now() -- keeps items in the order they were logged
 );
 create index entries_user_date on entries (user_id, date);
